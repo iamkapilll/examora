@@ -32,16 +32,6 @@ const placeholders: Record<string, { title: string; description: string; icon: t
     description: "Review workflows will be built before any future proctoring signals are used.",
     icon: Shield,
   },
-  "ml-evaluation": {
-    title: "ML evaluation",
-    description: "No machine-learning models or metrics are implemented in Phase 1.",
-    icon: Shield,
-  },
-  "model-management": {
-    title: "Model management",
-    description: "Model lifecycle tools are reserved for a future, approved phase.",
-    icon: Shield,
-  },
   "audit-logs": {
     title: "Audit logs",
     description: "Administrative audit history is not available in this foundation.",
@@ -81,10 +71,11 @@ export default async function AdminSectionPage({
               </div>
             </CardHeader>
             <CardContent>
-              <Badge variant="outline">Not implemented in Phase 1</Badge>
+              <Badge variant="outline">Not implemented in Phase 2</Badge>
               <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
-                No student records, examination data, monitoring feeds, model metrics, or audit
-                events are fabricated here. Future proctoring signals will support human review.
+                No student records, examination data, monitoring feeds, or audit events are
+                fabricated here. Machine-learning metadata lives in the Machine learning workspace.
+                Future proctoring signals will support human review.
               </p>
             </CardContent>
           </Card>

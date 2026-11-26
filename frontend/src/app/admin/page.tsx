@@ -68,11 +68,12 @@ function AdminOverviewContent() {
           <p className="text-sm text-muted-foreground">Administration workspace</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Overview</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Account information is live. Examination and proctoring operations are not enabled in Phase 1.
+            Account information and machine-learning metadata are live. Examination and proctoring
+            operations remain disabled in Phase 2.
           </p>
         </div>
         <Badge variant="outline" className="w-fit rounded-full px-3 py-1.5">
-          Phase 1 · Administration
+          Phase 2 · Administration
         </Badge>
       </section>
 
@@ -140,14 +141,15 @@ function AdminOverviewContent() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">What&apos;s available now</CardTitle>
-            <CardDescription>Core account access and role controls are live.</CardDescription>
+            <CardDescription>Account access, role controls, and ML metadata are live.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-start gap-3 rounded-lg border bg-muted/20 p-4">
               <ShieldCheck size={17} className="mt-0.5" aria-hidden="true" />
               <p className="text-xs leading-5 text-muted-foreground">
-                Account totals are real database values. Other dashboard sections are clearly
-                marked as coming in later phases.
+                Account totals are real database values. The Machine learning workspace shows
+                registered models and measured evaluation without fabricating metrics. Other
+                dashboard sections are clearly marked as coming in later phases.
               </p>
             </div>
           </CardContent>

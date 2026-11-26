@@ -15,7 +15,6 @@ import {
   LogOut,
   Menu,
   Settings,
-  Shield,
   Users,
   X,
 } from "lucide-react";
@@ -48,8 +47,7 @@ const adminNavigation: NavigationItem[] = [
   { href: "/admin/live-monitoring", label: "Live monitoring", icon: Activity },
   { href: "/admin/proctoring-events", label: "Proctoring events", icon: ListChecks },
   { href: "/admin/human-review", label: "Human review", icon: ClipboardCheck },
-  { href: "/admin/ml-evaluation", label: "ML evaluation", icon: BarChart3 },
-  { href: "/admin/model-management", label: "Model management", icon: Shield },
+  { href: "/admin/ml", label: "Machine learning", icon: BarChart3 },
   { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -119,9 +117,10 @@ export function DashboardShell({
             >
               <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
               {item.label}
-              {role === "admin" && item.href !== "/admin" && item.href !== "/settings" && (
-                <span className="ml-auto text-[10px] text-muted-foreground">Soon</span>
-              )}
+              {role === "admin" &&
+                !["/admin", "/admin/ml", "/settings"].includes(item.href) && (
+                  <span className="ml-auto text-[10px] text-muted-foreground">Soon</span>
+                )}
             </Link>
           );
         })}
@@ -129,7 +128,7 @@ export function DashboardShell({
       <div className="mx-4 my-4 rounded-xl border bg-card p-4">
         <p className="text-xs font-medium">Built with privacy in mind</p>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-          No webcam access or biometric collection in Phase 1.
+          Consent-based ML metadata only. No live webcam monitoring in Phase 2.
         </p>
       </div>
       <Separator />
@@ -187,7 +186,7 @@ export function DashboardShell({
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden rounded-full border px-2.5 py-1 text-[10px] font-medium text-muted-foreground sm:inline-flex">
-              Phase 1 foundation
+              Phase 2 · ML engine
             </span>
             <ThemeToggle />
           </div>

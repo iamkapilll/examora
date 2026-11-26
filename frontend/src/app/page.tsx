@@ -76,7 +76,7 @@ export default function Home() {
             </Button>
           </div>
           <p className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
-            <Check size={14} aria-hidden="true" /> No biometric collection. No exam monitoring in Phase 1.
+            <Check size={14} aria-hidden="true" /> No live biometric collection. No exam monitoring in Phase 2.
           </p>
         </div>
 
@@ -87,7 +87,7 @@ export default function Home() {
                 <p className="text-sm font-medium">Your workspace, ready when you are</p>
                 <p className="mt-1 text-xs text-muted-foreground">An early look at the Examora foundation</p>
               </div>
-              <span className="rounded-full border px-2.5 py-1 text-[10px] font-medium text-muted-foreground">PHASE 1</span>
+              <span className="rounded-full border px-2.5 py-1 text-[10px] font-medium text-muted-foreground">PHASE 2</span>
             </div>
             <div className="mt-7 rounded-xl border bg-background p-4 sm:p-5">
               <div className="flex items-center justify-between border-b pb-4">
@@ -105,6 +105,7 @@ export default function Home() {
               <div className="space-y-4 pt-5">
                 {[
                   ["Student dashboard", "Included in Phase 1"],
+                  ["ML model registry", "Included in Phase 2"],
                   ["Examination tools", "Planned for Phase 4"],
                   ["Proctoring insights", "Planned for later phases"],
                 ].map(([label, state]) => (
@@ -150,7 +151,7 @@ export default function Home() {
 
       <footer className="mx-auto flex max-w-7xl flex-col gap-2 px-5 py-8 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
         <span>© {new Date().getFullYear()} Examora AI. Built with care.</span>
-        <span>Phase 1 foundation · No biometric data collected</span>
+        <span>Phase 2 · ML engine · No live biometric data collected</span>
       </footer>
     </main>
   );

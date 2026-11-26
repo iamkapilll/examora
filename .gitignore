@@ -28,10 +28,17 @@ npm-debug.log*
 *.db
 biometric-data/
 model-artifacts/
+ml-data/
 mlruns/
+.ipynb_checkpoints/
 
 # Editors and operating systems
 .DS_Store
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Local ML evaluation outputs
+/backend/eval-out.json
+/backend/train-out.json
+/backend/tune-out.json

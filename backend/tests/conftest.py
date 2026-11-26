@@ -1,9 +1,17 @@
 import os
+import tempfile
+from pathlib import Path
 
 os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ["JWT_SECRET_KEY"] = "isolated-test-key-that-is-at-least-thirty-two-characters"
 os.environ["COOKIE_SECURE"] = "false"
+
+# Keep ML tests away from real local datasets, model files, and reports.
+ML_TEST_ROOT = Path(tempfile.mkdtemp(prefix="examora-ml-tests-"))
+os.environ["ML_DATA_DIR"] = str(ML_TEST_ROOT / "data")
+os.environ["ML_ARTIFACTS_DIR"] = str(ML_TEST_ROOT / "artifacts")
+os.environ["ML_EMBEDDING_BACKEND"] = "synthetic"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +19,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import models  # noqa: F401 - register every table before create_all
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app

@@ -39,8 +39,9 @@ export function AuthScreen({ mode }: { mode: "login" | "register" }) {
               <span className="mt-2 block text-primary-foreground/60">A careful path to what&apos;s next.</span>
             </h1>
             <p className="mt-5 max-w-md text-sm leading-7 text-primary-foreground/65">
-              Phase 1 brings you a secure account and a clear workspace. Examinations,
-              proctoring, and machine learning are not part of this release.
+              Phase 2 adds consent-based machine-learning metadata to your secure account and
+              workspace. Live webcam monitoring, examinations, and automatic penalties are not
+              part of this release.
             </p>
             <div className="mt-8 flex items-center gap-3 border-t border-primary-foreground/15 pt-5 text-xs text-primary-foreground/75">
               <ShieldCheck size={17} aria-hidden="true" />
