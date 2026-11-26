@@ -65,12 +65,12 @@ migration history. The tests below use a separate in-memory database.
 In a PowerShell window whose current directory is `backend`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8001
 ```
 
-- Open API documentation at `http://127.0.0.1:8000/docs`.
-- Liveness: `http://127.0.0.1:8000/health`.
-- PostgreSQL readiness: `http://127.0.0.1:8000/ready`.
+- Open API documentation at `http://127.0.0.1:8001/docs`.
+- Liveness: `http://127.0.0.1:8001/health`.
+- PostgreSQL readiness: `http://127.0.0.1:8001/ready`.
 
 `/health` confirms the process is responding. `/ready` runs `SELECT 1` against the
 configured database and returns HTTP 503 when it cannot connect.
@@ -86,7 +86,7 @@ npm run dev
 ```
 
 Open `http://localhost:3000`. By default, Next.js rewrites same-origin `/api/*` requests
-to `http://127.0.0.1:8000`. To use another backend address, set `BACKEND_URL` in the
+to `http://127.0.0.1:8001`. To use another backend address, set `BACKEND_URL` in the
 frontend's ignored `.env.local` file and restart Next.js. The browser continues to call
 the same-origin path, so the session cookie is sent and returned by the proxy.
 

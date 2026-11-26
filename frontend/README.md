@@ -5,7 +5,7 @@ registration, and settings experiences.
 
 Run `npm install`, then `npm run dev`. Browser API calls use same-origin `/api/*` routes;
 configure `BACKEND_URL` in `.env.local` when the FastAPI process is not at
-`http://127.0.0.1:8000`.
+`http://127.0.0.1:8001`.
 
 Verification commands:
 
