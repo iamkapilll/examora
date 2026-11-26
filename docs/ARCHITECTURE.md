@@ -1,0 +1,106 @@
+# Examora AI architecture
+
+Phase 1 separates the browser experience, HTTP API, application rules, and persistence.
+The browser never receives a password hash or a JWT in JavaScript-readable response data.
+
+## Request and data flow
+
+```mermaid
+flowchart LR
+    Browser["Browser<br/>Next.js App Router"]
+    Proxy["Same-origin /api rewrite<br/>Next.js server"]
+    API["FastAPI<br/>/api/v1"]
+    Auth["Auth and role dependencies"]
+    Service["Account services"]
+    ORM["SQLAlchemy 2<br/>request-scoped session"]
+    Neon[("Dedicated Neon<br/>PostgreSQL database")]
+
+    Browser -->|"credentials: same-origin<br/>HttpOnly cookie + CSRF header"| Proxy
+    Proxy -->|"forwards request cookies"| API
+    API --> Auth
+    Auth --> Service
+    Service --> ORM
+    ORM --> Neon
+    Neon --> ORM
+    API -->|"Set-Cookie is returned through rewrite"| Proxy
+    Proxy --> Browser
+```
+
+The rewrite keeps browser requests on the Next.js origin, so the browser can send the
+HttpOnly session cookie without enabling cross-origin credential sharing. The API accepts
+the configured database URL through SQLAlchemy's URL parser, selecting Psycopg 3 while
+retaining Neon options such as `sslmode` and `channel_binding`.
+
+## Authentication and authorization
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Web as Next.js
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    User->>Web: Open sign-in or registration
+    Web->>API: GET /api/v1/auth/csrf
+    API-->>Web: CSRF token body + readable CSRF cookie
+    Web->>API: POST auth request + matching X-CSRF-Token
+    API->>DB: Verify or create account
+    DB-->>API: Account row
+    API-->>Web: Safe account fields + HttpOnly access cookie
+    Web->>API: GET /api/v1/auth/me on page load
+    API->>DB: Resolve active account from JWT subject
+    DB-->>API: Current account and role
+    API-->>Web: Account profile
+    Note over API,DB: Administrator routes check the database-backed role on every request.
+```
+
+Passwords are hashed with Argon2. Access tokens are signed and expire after a configured
+short lifetime. The JWT is only set as an HttpOnly cookie; state-changing auth endpoints
+require a double-submit CSRF token in a custom header. Student/admin checks are made by
+FastAPI dependencies using the account loaded from PostgreSQL, never by trusting a role
+provided by the browser.
+
+## Main project files
+
+| File or directory | Purpose |
+| --- | --- |
+| `backend/app/main.py` | Creates the FastAPI application, installs versioned routes, and normalizes safe error responses. |
+| `backend/app/api/router.py` | Groups application endpoints under `/api/v1`; system health routes remain at the root. |
+| `backend/app/api/routes/auth.py` | CSRF bootstrap, student registration, login, logout, and profile endpoints. |
+| `backend/app/api/routes/admin.py` | Admin-only overview with actual account counts. |
+| `backend/app/api/routes/system.py` | Liveness and database-readiness checks. |
+| `backend/app/core/config.py` | Validates environment-backed settings and protects production cookie configuration. |
+| `backend/app/core/security.py` | Argon2 password helpers and signed, expiring JWT helpers. |
+| `backend/app/dependencies/auth.py` | Request-scoped database, authentication, CSRF, and role dependencies. |
+| `backend/app/db/session.py` | Creates the SQLAlchemy engine and yields/cleans a session per request. |
+| `backend/app/db/connection.py` | Selects Psycopg 3 without dropping PostgreSQL URL query parameters. |
+| `backend/app/models/user.py` | SQLAlchemy `users` table and student/admin role values. |
+| `backend/app/schemas/` | Pydantic request validation and safe response shapes. |
+| `backend/app/services/auth.py` | Account creation, password verification, and duplicate-email handling. |
+| `backend/app/scripts/create_admin.py` | Interactive administrator provisioning; credentials are not hardcoded. |
+| `backend/alembic/env.py` | Connects Alembic to the configured database and model metadata. |
+| `backend/alembic/versions/0001_create_users.py` | Initial users-table schema migration. |
+| `backend/tests/` | Backend endpoint, auth, role, CSRF, and URL tests; SQLite is isolated from Neon. |
+| `frontend/next.config.ts` | Same-origin rewrite from browser `/api/*` requests to FastAPI. |
+| `frontend/src/lib/api.ts` | Typed fetch wrapper, CSRF headers, cookie credentials, and safe API errors. |
+| `frontend/src/components/auth-provider.tsx` | Restores the current account from the HttpOnly cookie on refresh. |
+| `frontend/src/components/route-guards.tsx` | Loading, guest, and role-aware client route handling. |
+| `frontend/src/components/dashboard-shell.tsx` | Responsive role-specific navigation and account controls. |
+| `frontend/src/app/dashboard/page.tsx` | Honest student workspace with future features labeled as unavailable. |
+| `frontend/src/app/admin/` | Live account overview and administrator-only feature placeholders. |
+| `frontend/src/app/settings/page.tsx` | Displays real profile and account status information. |
+| `frontend/src/components/ui/` | shadcn/ui components used across the interface. |
+| `frontend/src/components/auth-flow.test.tsx` | Authentication form and protected-route tests. |
+| `.github/workflows/ci.yml` | Reproducible test, lint, type-check, and build workflow. |
+
+## Design and privacy decisions
+
+- PostgreSQL is the only live-app database. Tests use an in-memory SQLite engine and do not
+  connect to or seed the Neon project.
+- No SQLAlchemy `create_all()` runs at application startup; schema changes are explicit,
+  reviewable Alembic migrations.
+- Authentication responses use a dedicated user schema so password hashes never leave the
+  backend.
+- Client-side route guards improve navigation but are not a security boundary: protected
+  API endpoints enforce the active user and role on the server.
+- Examination, face enrollment, camera access, model management, and ML metrics are
+  placeholders only.
