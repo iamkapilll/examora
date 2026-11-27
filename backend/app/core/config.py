@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     jwt_access_token_minutes: int = 30
     cookie_secure: bool = False
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    # Dedicated key material for biometric template encryption. Required in
+    # production; local development falls back to JWT_SECRET_KEY with a warning.
+    biometric_encryption_key: SecretStr | None = None
 
     @field_validator("database_url")
     @classmethod
@@ -44,12 +47,23 @@ class Settings(BaseSettings):
             raise ValueError("JWT_ACCESS_TOKEN_MINUTES must be positive.")
         return value
 
+    @field_validator("biometric_encryption_key")
+    @classmethod
+    def require_strong_biometric_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("BIOMETRIC_ENCRYPTION_KEY must be at least 32 characters.")
+        return value
+
     @model_validator(mode="after")
     def require_secure_production_cookies(self) -> "Settings":
         if self.app_env == "production" and not self.cookie_secure:
             raise ValueError("COOKIE_SECURE must be enabled in production.")
         if self.cookie_samesite == "none" and not self.cookie_secure:
             raise ValueError("COOKIE_SECURE must be enabled when COOKIE_SAMESITE is none.")
+        if self.app_env == "production" and self.biometric_encryption_key is None:
+            raise ValueError(
+                "BIOMETRIC_ENCRYPTION_KEY must be set in production for biometric data at rest."
+            )
         return self
 
 

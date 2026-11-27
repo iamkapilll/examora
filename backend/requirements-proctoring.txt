@@ -1,0 +1,5 @@
+# Phase 3 MediaPipe Tasks runtime.
+# Install after requirements-ml with --no-deps so pip does not overwrite the
+# existing OpenCV headless distribution with opencv-contrib-python. The local
+# OpenCV build is verified for both FaceDetectorYN and FaceRecognizerSF.
+mediapipe==1.2.3
