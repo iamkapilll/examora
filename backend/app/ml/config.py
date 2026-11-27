@@ -69,6 +69,13 @@ class MLSettings(BaseSettings):
         return self.artifacts_dir / "models"
 
     @property
+    def default_dataset_dir(self) -> Path:
+        """Prefer the generated ``synthetic`` dataset when it exists."""
+
+        candidate = self.data_dir / "synthetic"
+        return candidate if candidate.is_dir() else self.data_dir
+
+    @property
     def reports_dir(self) -> Path:
         return self.artifacts_dir / "reports"
 

@@ -368,6 +368,27 @@ They demonstrate that the pipeline works; they are **not** biometric accuracy re
 | FAR (macro) | `0.0` |
 | Single-probe inference latency | `4.585... ms` |
 
+### Practical four-model comparison
+
+All four algorithms were trained on the same 54-sample synthetic set, the same
+session-separated split, and the same 128-D synthetic embeddings. Every model was
+registered in PostgreSQL with its measured evaluation.
+
+| Algorithm | CV accuracy | CV macro F1 | Test accuracy | Test macro F1 | Single-probe ms |
+| --- | --- | --- | --- | --- | --- |
+| KNN (tuned, `k=1`) | `0.8056` | `0.7222` | `1.0` | `0.5` | `8.99` |
+| SVM | `0.8056` | `0.7222` | `1.0` | `0.5` | `0.58` |
+| Random Forest | `0.8056` | `0.7222` | `1.0` | `0.5` | `47.93` |
+| Logistic Regression | `0.8056` | `0.7222` | `1.0` | `0.5` | `0.38` |
+
+The identical scores are expected: synthetic clusters are nearly linearly separable,
+so every classifier separates them. They do **not** show that the algorithms are
+equivalent on real face embeddings. Test macro F1 is `0.5` because the held-out test
+sessions contain only three of the six subjects; accuracy alone hides that gap.
+Latency values are single-machine measurements with run-to-run variation. KNN remains
+the primary Phase 2 classifier because it is transparent, auditable, and easy to
+explain, not because it wins this synthetic tie.
+
 Real evaluation is blocked until consented facial samples are available. Do not copy these
 numbers into a report that claims biometric performance.
 
@@ -390,9 +411,12 @@ numbers into a report that claims biometric performance.
    ignored `backend/ml-data` and `backend/model-artifacts`.
 3. Joblib artifacts are loaded only from the trusted artifact root after a SHA-256 check.
 4. ML metadata endpoints are administrator-only. There is no public identification route.
-5. Deleting a model row or artifact does not silently retain biometric data elsewhere;
+5. The internal inference service refuses synthetic descriptors for verification or
+   identification unless a caller explicitly opts into a labeled demonstration with
+   `allow_synthetic=True`.
+6. Deleting a model row or artifact does not silently retain biometric data elsewhere;
    follow the retention procedure in [DATASET_GUIDE.md](DATASET_GUIDE.md).
-6. A verification result supports human review. It is not proof of misconduct.
+7. A verification result supports human review. It is not proof of misconduct.
 
 ## Phase 2 checklist
 

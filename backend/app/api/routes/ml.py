@@ -37,7 +37,7 @@ def get_ml_status(_user: AdminUser, database: Database) -> MLStatusResponse:
     settings = get_ml_settings()
     embedding = embedding_backend_status(settings)
     dataset = inspect_dataset_status(
-        settings.data_dir,
+        settings.default_dataset_dir,
         min_samples_per_class=settings.min_samples_per_class,
         min_classes=settings.min_classes,
     )

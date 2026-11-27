@@ -69,8 +69,7 @@ def _print(payload: Any) -> None:
 
 def _default_dataset() -> Path:
     settings = get_ml_settings()
-    candidate = settings.data_dir / "synthetic"
-    return candidate if candidate.is_dir() else settings.data_dir
+    return settings.default_dataset_dir
 
 
 def _sha256(path: Path) -> str:

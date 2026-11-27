@@ -252,6 +252,8 @@ The service is for Phase 3. It:
 - loads a registered model through the trusted loader;
 - validates the embedding dimension;
 - returns predictions with ranked alternatives;
+- refuses synthetic descriptors for verification or identification unless the caller
+  explicitly passes `allow_synthetic=True` for a labeled demonstration;
 - keeps facial identification off public routes;
 - is covered by tests without exposing a public endpoint.
 
