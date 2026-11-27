@@ -1,6 +1,6 @@
 # Examora AI architecture
 
-Phase 1 separates the browser experience, HTTP API, application rules, and persistence.
+The application separates the browser experience, HTTP API, application rules, and persistence.
 The browser never receives a password hash or a JWT in JavaScript-readable response data.
 
 ## Request and data flow
@@ -25,6 +25,13 @@ flowchart LR
     API -->|"Set-Cookie is returned through rewrite"| Proxy
     Proxy --> Browser
 ```
+
+Phase 3 adds a consented observation path. The browser samples frames only during an
+explicitly accepted session. FastAPI validates and analyzes each frame in memory with
+YuNet, MediaPipe Tasks, and the existing Phase 2 quality/SFace components. Raw frames are
+discarded; eligible observations are stored as events for student history and administrator
+review. Derived browser and audio-level signals follow the same event path. Operational
+identity verification is gated off until real-data calibration is approved.
 
 The rewrite keeps browser requests on the Next.js origin, so the browser can send the
 HttpOnly session cookie without enabling cross-origin credential sharing. The API accepts
@@ -68,12 +75,16 @@ provided by the browser.
 | `backend/app/api/routes/auth.py` | CSRF bootstrap, student registration, login, logout, and profile endpoints. |
 | `backend/app/api/routes/admin.py` | Admin-only overview with actual account counts. |
 | `backend/app/api/routes/system.py` | Liveness and database-readiness checks. |
+| `backend/app/api/routes/proctoring.py` | Student consent/enrollment/session APIs and administrator event review APIs. |
 | `backend/app/core/config.py` | Validates environment-backed settings and protects production cookie configuration. |
 | `backend/app/core/security.py` | Argon2 password helpers and signed, expiring JWT helpers. |
 | `backend/app/dependencies/auth.py` | Request-scoped database, authentication, CSRF, and role dependencies. |
 | `backend/app/db/session.py` | Creates the SQLAlchemy engine and yields/cleans a session per request. |
 | `backend/app/db/connection.py` | Selects Psycopg 3 without dropping PostgreSQL URL query parameters. |
 | `backend/app/models/user.py` | SQLAlchemy `users` table and student/admin role values. |
+| `backend/app/models/proctoring.py` | Consent, encrypted face enrollment, proctoring sessions, and reviewable events. |
+| `backend/app/proctoring/` | Frame validation, YuNet/MediaPipe analysis, approximate pose/gaze, rules, audio/browser signals, encryption, enrollment, and session services. |
+| `backend/alembic/versions/0003_create_proctoring.py` | Additive Phase 3 schema migration; pending application to Neon. |
 | `backend/app/schemas/` | Pydantic request validation and safe response shapes. |
 | `backend/app/services/auth.py` | Account creation, password verification, and duplicate-email handling. |
 | `backend/app/scripts/create_admin.py` | Interactive administrator provisioning; credentials are not hardcoded. |
@@ -86,7 +97,9 @@ provided by the browser.
 | `frontend/src/components/route-guards.tsx` | Loading, guest, and role-aware client route handling. |
 | `frontend/src/components/dashboard-shell.tsx` | Responsive role-specific navigation and account controls. |
 | `frontend/src/app/dashboard/page.tsx` | Honest student workspace with future features labeled as unavailable. |
-| `frontend/src/app/admin/` | Live account overview and administrator-only feature placeholders. |
+| `frontend/src/app/proctoring/` | Student consent, camera, enrollment, session controls, diagnostics, and event history. |
+| `frontend/src/app/admin/proctoring/` | Administrator session and event review workspace. |
+| `frontend/src/app/admin/` | Live account and ML overviews, plus administrator-only features. |
 | `frontend/src/app/settings/page.tsx` | Displays real profile and account status information. |
 | `frontend/src/components/ui/` | shadcn/ui components used across the interface. |
 | `frontend/src/components/auth-flow.test.tsx` | Authentication form and protected-route tests. |
@@ -102,5 +115,8 @@ provided by the browser.
   backend.
 - Client-side route guards improve navigation but are not a security boundary: protected
   API endpoints enforce the active user and role on the server.
-- Examination, face enrollment, camera access, model management, and ML metrics are
-  placeholders only.
+- Proctoring events are observations, not decisions. No automatic accusation, penalty, or
+  examination termination is implemented. Camera and microphone permission requests are
+  initiated only by the student workflow after consent.
+- Phase 3 data tables are created by additive migration 0003, which is applied to the
+  configured Neon database.

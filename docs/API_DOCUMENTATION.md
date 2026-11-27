@@ -1,4 +1,4 @@
-# Phase 1 and Phase 2 API reference
+# API reference
 
 Interactive Swagger documentation is available at `/docs` while the API is running.
 Account and ML metadata endpoints are versioned under `/api/v1`; liveness and readiness
@@ -36,6 +36,45 @@ behavior is controlled by backend configuration.
 ML endpoints read stored metadata only. They never start training, load a model artifact
 for public inference, or expose facial identification or verification routes. Mutating
 requests still require the Phase 1 CSRF token; these ML endpoints are read-only.
+
+## Phase 3 proctoring
+
+Student endpoints require a student account. Administrator review endpoints require an
+administrator account. Mutations require the existing CSRF header. Consent must match the
+current configured policy version before enrollment or a session can start. See
+[Phase 3 setup](PHASE_3.md) for model installation and migration instructions, and the
+[privacy guide](PROCTORING_PRIVACY.md) for collection and retention details.
+
+| Method | Path | Purpose | Access |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/proctoring/consent` | Read consent status for the current policy. | Student |
+| `POST` | `/api/v1/proctoring/consent` | Grant or withdraw consent; withdrawal deletes enrollment and stops active capture. | Student + CSRF |
+| `GET` | `/api/v1/proctoring/enrollment` | Read safe enrollment metadata. | Student |
+| `POST` | `/api/v1/proctoring/enrollment` | Enroll from 1–8 sampled frames with real SFace. | Student + CSRF |
+| `DELETE` | `/api/v1/proctoring/enrollment` | Delete the student's encrypted template. | Student + CSRF |
+| `GET` | `/api/v1/proctoring/rules` | Read the observational event catalog. | Student |
+| `POST` | `/api/v1/proctoring/sessions` | Start a consented session. | Student + CSRF |
+| `GET` | `/api/v1/proctoring/sessions` | List the student's session history. | Student |
+| `GET` | `/api/v1/proctoring/sessions/{session_id}` | Read an owned session. | Student |
+| `GET` | `/api/v1/proctoring/sessions/{session_id}/events` | Read events for an owned session. | Student |
+| `POST` | `/api/v1/proctoring/sessions/{session_id}/frames` | Analyze a sampled webcam frame in memory. | Student + CSRF |
+| `POST` | `/api/v1/proctoring/sessions/{session_id}/events/browser` | Record an allowlisted browser/device observation. | Student + CSRF |
+| `POST` | `/api/v1/proctoring/sessions/{session_id}/events/audio` | Analyze derived levels or record microphone availability. | Student + CSRF |
+| `POST` | `/api/v1/proctoring/sessions/{session_id}/complete` | Complete an owned session. | Student + CSRF |
+| `POST` | `/api/v1/proctoring/sessions/{session_id}/terminate` | Stop an owned session. | Student + CSRF |
+| `GET` | `/api/v1/admin/proctoring/sessions` | Filter and page session summaries. | Admin |
+| `GET` | `/api/v1/admin/proctoring/sessions/{session_id}` | Read session, student identity, and event timeline. | Admin |
+| `GET` | `/api/v1/admin/proctoring/events` | Filter events by status, category, severity, or session. | Admin |
+| `PATCH` | `/api/v1/admin/proctoring/events/{event_id}/review` | Save review status and note. | Admin + CSRF |
+| `GET` | `/api/v1/admin/proctoring/rules` | Read rule catalog and no-automatic-action flags. | Admin |
+| `POST` | `/api/v1/admin/proctoring/retention/cleanup` | Apply configured enrollment, event, and session retention. | Admin + CSRF |
+
+The frame endpoint accepts base64 JPEG, PNG, or WebP under configured limits. It returns
+detection/quality/pose/gaze availability and observed values without a raw image or
+embedding. Enrollment status responses similarly return model and sample metadata only.
+The operational identity decision path is disabled by default and requires both the
+runtime feature flag and calibration approval setting. These endpoints do not take
+automatic action against students.
 
 ## Request shapes
 
