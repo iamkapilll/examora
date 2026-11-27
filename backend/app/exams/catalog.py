@@ -448,7 +448,7 @@ def update_question(
     updates = patch.model_dump(exclude_unset=True)
     options = updates.pop("options", None)
     values = {
-        "question_type": question.question_type,
+        "question_type": updates.get("question_type") or question.question_type,
         "question_text": updates.get("question_text", question.question_text),
         "subject": updates.get("subject", question.subject),
         "difficulty": updates.get("difficulty", question.difficulty),
@@ -467,6 +467,7 @@ def update_question(
         valid = QuestionCreate.model_validate(values)
     except Exception as error:
         raise ExaminationError(422, str(error)) from error
+    question.question_type = valid.question_type.value
     for key in ("question_text", "subject", "difficulty", "marks", "explanation"):
         setattr(
             question, key, getattr(valid, key).value if key == "difficulty" else getattr(valid, key)

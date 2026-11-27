@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, ArrowRight, Clock3, Plus, RefreshCw, Search } from "lucide-react";
 
@@ -245,31 +245,148 @@ function QuestionBankManager() {
   const [notice, setNotice] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
+  const [questionSubject, setQuestionSubject] = useState("");
   const [kind, setKind] = useState<(typeof types)[number]>("single_choice");
   const [text, setText] = useState("");
   const [marks, setMarks] = useState(1);
-  const [optionText, setOptionText] = useState("Option A\nOption B");
-  const [correct, setCorrect] = useState("1");
+  const [explanation, setExplanation] = useState("");
+  const [options, setOptions] = useState([
+    { key: "option-1", text: "Option A" },
+    { key: "option-2", text: "Option B" },
+  ]);
+  const [singleCorrectKey, setSingleCorrectKey] = useState("option-1");
+  const [multipleCorrectKeys, setMultipleCorrectKeys] = useState<string[]>(["option-1"]);
+  const [trueFalseCorrect, setTrueFalseCorrect] = useState("True");
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [questionSearch, setQuestionSearch] = useState("");
   const [working, setWorking] = useState(false);
-  const loadBanks = useCallback(async () => { try { const data = await apiRequest<{ question_banks: Bank[] }>("/api/v1/admin/question-banks"); setBanks(data.question_banks); if (!activeBank && data.question_banks[0]) setActiveBank(data.question_banks[0].id); } catch (reason) { setError(describe(reason)); } }, [activeBank]);
+  const nextOptionKey = useRef(3);
+  const loadBanks = useCallback(async () => { try { const data = await apiRequest<{ question_banks: Bank[] }>("/api/v1/admin/question-banks"); setBanks(data.question_banks); if (!activeBank && data.question_banks[0]) { setActiveBank(data.question_banks[0].id); setQuestionSubject((current) => current || data.question_banks[0].subject); } } catch (reason) { setError(describe(reason)); } }, [activeBank]);
   useEffect(() => { queueMicrotask(() => { void loadBanks(); }); }, [loadBanks]);
   useEffect(() => { if (activeBank) void apiRequest<{ questions: AdminQuestion[] }>(`/api/v1/admin/question-banks/${activeBank}/questions?limit=200`).then((data) => setQuestions(data.questions)).catch((reason: unknown) => setError(describe(reason))); }, [activeBank]);
 
   async function createBank(event: React.FormEvent) {
     event.preventDefault(); setWorking(true); setError(null);
-    try { const bank = await apiRequest<Bank>("/api/v1/admin/question-banks", { method: "POST", body: JSON.stringify({ name, subject, description: "Reusable question set" }) }); setName(""); setSubject(""); await loadBanks(); setActiveBank(bank.id); setNotice("Question bank created."); }
+    try { const bank = await apiRequest<Bank>("/api/v1/admin/question-banks", { method: "POST", body: JSON.stringify({ name, subject, description: "Reusable question set" }) }); setName(""); setSubject(""); await loadBanks(); setActiveBank(bank.id); setQuestionSubject(bank.subject); setNotice("Question bank created."); }
     catch (reason) { setError(describe(reason)); }
     finally { setWorking(false); }
   }
-  async function createQuestion(event: React.FormEvent) {
-    event.preventDefault(); if (!activeBank) return; setWorking(true); setError(null);
-    const options = kind === "true_false" ? ["True", "False"].map((value, index) => ({ text: value, is_correct: Number(correct) === index + 1 })) : kind.endsWith("choice") ? optionText.split("\n").map((value, index) => ({ text: value.trim(), is_correct: correct.split(",").map(Number).includes(index + 1) })).filter((option) => option.text) : [];
-    try { await apiRequest(`/api/v1/admin/question-banks/${activeBank}/questions`, { method: "POST", body: JSON.stringify({ question_type: kind, question_text: text, subject: banks.find((bank) => bank.id === activeBank)?.subject || subject, difficulty: "medium", marks, explanation: "", options }) }); setText(""); setNotice("Question added to the bank."); const data = await apiRequest<{ questions: AdminQuestion[] }>(`/api/v1/admin/question-banks/${activeBank}/questions?limit=200`); setQuestions(data.questions); }
-    catch (reason) { setError(describe(reason)); }
-    finally { setWorking(false); }
+  function resetQuestionEditor() {
+    setEditingQuestionId(null);
+    setKind("single_choice");
+    setText("");
+    setQuestionSubject(banks.find((bank) => bank.id === activeBank)?.subject ?? "");
+    setMarks(1);
+    setExplanation("");
+    const firstKey = `option-${nextOptionKey.current++}`;
+    const secondKey = `option-${nextOptionKey.current++}`;
+    setOptions([{ key: firstKey, text: "Option A" }, { key: secondKey, text: "Option B" }]);
+    setSingleCorrectKey(firstKey);
+    setMultipleCorrectKeys([firstKey]);
+    setTrueFalseCorrect("True");
   }
-  const choices = kind.endsWith("choice");
+
+  function editQuestion(question: AdminQuestion) {
+    const rows = question.options.length
+      ? question.options.map((option) => ({ key: `saved-${option.id}`, text: option.text }))
+      : [
+          { key: `option-${nextOptionKey.current++}`, text: "Option A" },
+          { key: `option-${nextOptionKey.current++}`, text: "Option B" },
+        ];
+    const correctRows = question.options.filter((option) => option.is_correct);
+    setEditingQuestionId(question.id);
+    setKind(question.question_type);
+    setText(question.question_text);
+    setQuestionSubject(question.subject);
+    setMarks(question.marks);
+    setExplanation(question.explanation);
+    setOptions(rows);
+    setSingleCorrectKey(rows[correctRows[0]?.position ?? 0]?.key ?? rows[0].key);
+    setMultipleCorrectKeys(
+      correctRows.map((option) => rows[option.position]?.key).filter((key): key is string => Boolean(key)),
+    );
+    setTrueFalseCorrect(correctRows[0]?.text ?? "True");
+    setError(null);
+    setNotice(null);
+  }
+
+  function updateOptionText(key: string, value: string) {
+    setOptions((current) => current.map((option) => option.key === key ? { ...option, text: value } : option));
+  }
+
+  function removeOption(key: string) {
+    const remaining = options.filter((option) => option.key !== key);
+    setOptions(remaining);
+    setMultipleCorrectKeys((current) => current.filter((selected) => selected !== key));
+    if (singleCorrectKey === key) setSingleCorrectKey(remaining[0]?.key ?? "");
+  }
+
+  async function saveQuestion(event: React.FormEvent) {
+    event.preventDefault();
+    if (!activeBank) return;
+    setError(null);
+    const isChoice = kind === "single_choice" || kind === "multiple_choice";
+    const correctKeys = kind === "multiple_choice" ? multipleCorrectKeys : [singleCorrectKey];
+    const questionOptions = kind === "true_false"
+      ? ["True", "False"].map((value) => ({ text: value, is_correct: value === trueFalseCorrect }))
+      : isChoice
+        ? options.map((option) => ({
+            text: option.text.trim(),
+            is_correct: correctKeys.includes(option.key),
+          }))
+        : [];
+
+    if (isChoice && (options.length < 2 || options.length > 8)) {
+      setError("Choice questions need between 2 and 8 options.");
+      return;
+    }
+    if (isChoice && options.some((option) => !option.text.trim())) {
+      setError("Fill in the text for every option before saving.");
+      return;
+    }
+    if (kind === "single_choice" && correctKeys.filter((key) => options.some((option) => option.key === key)).length !== 1) {
+      setError("Select exactly one correct answer.");
+      return;
+    }
+    if (kind === "multiple_choice" && !correctKeys.some((key) => options.some((option) => option.key === key))) {
+      setError("Select at least one correct answer.");
+      return;
+    }
+
+    const payload = {
+      question_type: kind,
+      question_text: text.trim(),
+      subject: questionSubject.trim(),
+      marks,
+      explanation: explanation.trim(),
+      options: questionOptions,
+      ...(!editingQuestionId ? { difficulty: "medium" } : {}),
+    };
+    setWorking(true);
+    try {
+      if (editingQuestionId) {
+        await apiRequest(`/api/v1/admin/questions/${editingQuestionId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest(`/api/v1/admin/question-banks/${activeBank}/questions`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      }
+      const data = await apiRequest<{ questions: AdminQuestion[] }>(`/api/v1/admin/question-banks/${activeBank}/questions?limit=200`);
+      setQuestions(data.questions);
+      setNotice(editingQuestionId ? "Question updated." : "Question added to the bank.");
+      resetQuestionEditor();
+    } catch (reason) {
+      setError(describe(reason));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  const choices = kind === "single_choice" || kind === "multiple_choice";
   const visibleQuestions = questions.filter((question) =>
     `${question.question_text} ${question.subject} ${question.question_type} ${question.difficulty}`
       .toLowerCase()
@@ -277,11 +394,11 @@ function QuestionBankManager() {
   );
   return <div className="space-y-7"><PageHeading eyebrow="Reusable content" title="Question bank" description="Create searchable question banks and curate objective or written questions. Correct keys remain visible only in administrator views." />
     {error && <Alert message={error} />}{notice && <p role="status" className="rounded-lg border p-3 text-sm">{notice}</p>}
-    <div className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]"><Card><CardHeader><CardTitle className="text-base">Create a bank</CardTitle><CardDescription>Banks are owned by your administrator account.</CardDescription></CardHeader><CardContent><form className="space-y-3" onSubmit={(event) => void createBank(event)}><Field label="Name"><Input required minLength={2} value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="Subject"><Input required value={subject} onChange={(event) => setSubject(event.target.value)} /></Field><Button type="submit" disabled={working}>{working ? "Saving…" : "Create bank"}</Button></form>
+    <div className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]"><Card><CardHeader><CardTitle className="text-base">Create a bank</CardTitle><CardDescription>Banks are owned by your administrator account.</CardDescription></CardHeader><CardContent><form className="space-y-3" onSubmit={(event) => void createBank(event)}><Field label="Name"><Input required minLength={2} value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="Bank subject"><Input required value={subject} onChange={(event) => setSubject(event.target.value)} /></Field><Button type="submit" disabled={working}>{working ? "Saving…" : "Create bank"}</Button></form>
       <div className="mt-6 space-y-2 border-t pt-4"><p className="text-xs font-medium">Your banks</p>{banks.length === 0 ? <p className="text-xs text-muted-foreground">No banks yet.</p> : banks.map((bank) => <button key={bank.id} type="button" onClick={() => setActiveBank(bank.id)} className={`w-full rounded-lg border p-3 text-left ${activeBank === bank.id ? "bg-muted/50" : "hover:bg-muted/30"}`}><span className="block text-sm font-medium">{bank.name}</span><span className="text-xs text-muted-foreground">{bank.subject} · {bank.question_count} questions</span></button>)}</div>
     </CardContent></Card>
-    <Card><CardHeader><CardTitle className="text-base">Add question</CardTitle><CardDescription>Correct option indices start at 1. Written questions do not use options.</CardDescription></CardHeader><CardContent><form className="space-y-3" onSubmit={(event) => void createQuestion(event)}><Field label="Bank"><select className="h-9 w-full rounded-lg border bg-background px-3 text-sm" value={activeBank} onChange={(event) => setActiveBank(event.target.value)} required><option value="">Choose a bank</option>{banks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name}</option>)}</select></Field><Field label="Question type"><select className="h-9 w-full rounded-lg border bg-background px-3 text-sm" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>{types.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select></Field><Field label="Question text"><textarea required maxLength={12000} value={text} onChange={(event) => setText(event.target.value)} rows={3} className="w-full rounded-lg border bg-background p-2.5 text-sm" /></Field><Field label="Marks"><Input type="number" min={0.01} step="0.01" value={marks} onChange={(event) => setMarks(Number(event.target.value))} /></Field>{kind === "true_false" ? <Field label="Correct option number (1=True, 2=False)"><Input type="number" min={1} max={2} value={correct} onChange={(event) => setCorrect(event.target.value)} /></Field> : choices && <><Field label="Options · one per line"><textarea value={optionText} onChange={(event) => setOptionText(event.target.value)} rows={4} className="w-full rounded-lg border bg-background p-2.5 text-sm" /></Field><Field label={kind === "multiple_choice" ? "Correct option numbers (comma separated)" : "Correct option number"}><Input value={correct} onChange={(event) => setCorrect(event.target.value)} placeholder="1 or 1,3" /></Field></>}<Button type="submit" disabled={!activeBank || working}>{working ? "Adding…" : "Add question"}</Button></form></CardContent></Card></div>
-    <Card><CardHeader><CardTitle className="text-base">Questions in this bank</CardTitle><CardDescription>Correct answer keys are shown only in this administrator workspace.</CardDescription></CardHeader><CardContent className="space-y-3"><Input value={questionSearch} onChange={(event) => setQuestionSearch(event.target.value)} placeholder="Search question text, type, or difficulty" aria-label="Search questions" />{questions.length === 0 ? <Empty title="No questions in this bank" detail="Create a question above to make it available for examinations." /> : visibleQuestions.length === 0 ? <Empty title="No matching questions" detail="Try another search term." /> : visibleQuestions.map((question) => <div key={question.id} className="rounded-lg border p-4"><div className="flex flex-wrap items-start justify-between gap-3"><p className="max-w-3xl text-sm font-medium">{question.question_text}</p><Badge variant="outline" className="capitalize">{question.question_type.replaceAll("_", " ")}</Badge></div><p className="mt-2 text-xs text-muted-foreground">{question.marks} marks · {question.subject} · {question.difficulty}</p>{question.options.length > 0 && <p className="mt-2 text-xs leading-5 text-muted-foreground">Answer key: {question.options.filter((option) => option.is_correct).map((option) => option.text).join(", ")}</p>}</div>)}</CardContent></Card>
+    <Card><CardHeader><CardTitle className="text-base">{editingQuestionId ? "Edit question" : "Add question"}</CardTitle><CardDescription>Select correct answers directly. All option rows are sent in order; written questions omit options.</CardDescription></CardHeader><CardContent><form className="space-y-3" onSubmit={(event) => void saveQuestion(event)}><Field label="Bank"><select className="h-9 w-full rounded-lg border bg-background px-3 text-sm" value={activeBank} disabled={Boolean(editingQuestionId)} onChange={(event) => { setActiveBank(event.target.value); if (!editingQuestionId) setQuestionSubject(banks.find((bank) => bank.id === event.target.value)?.subject ?? ""); }} required><option value="">Choose a bank</option>{banks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name}</option>)}</select></Field><Field label="Question type"><select className="h-9 w-full rounded-lg border bg-background px-3 text-sm" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>{types.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select></Field><Field label="Question text"><textarea required maxLength={12000} value={text} onChange={(event) => setText(event.target.value)} rows={3} className="w-full rounded-lg border bg-background p-2.5 text-sm" /></Field><Field label="Subject"><Input required maxLength={120} value={questionSubject} onChange={(event) => setQuestionSubject(event.target.value)} /></Field><Field label="Marks"><Input type="number" min={0.01} step="0.01" value={marks} onChange={(event) => setMarks(Number(event.target.value))} /></Field><Field label="Explanation"><textarea maxLength={4000} value={explanation} onChange={(event) => setExplanation(event.target.value)} rows={2} className="w-full rounded-lg border bg-background p-2.5 text-sm" /></Field>{kind === "true_false" ? <fieldset className="space-y-2"><legend className="text-xs font-medium">Correct answer</legend>{["True", "False"].map((value) => <label key={value} className="flex items-center gap-2 text-sm"><input aria-label={`Correct answer: ${value}`} type="radio" name="true-false-correct" checked={trueFalseCorrect === value} onChange={() => setTrueFalseCorrect(value)} />{value}</label>)}</fieldset> : choices && <fieldset className="space-y-3"><legend className="text-xs font-medium">Options and correct answers</legend>{options.map((option, index) => <div key={option.key} className="flex items-center gap-2"><Input aria-label={`Option ${index + 1}`} value={option.text} maxLength={1200} onChange={(event) => updateOptionText(option.key, event.target.value)} /><label className="flex shrink-0 items-center gap-2 text-xs"><input type={kind === "multiple_choice" ? "checkbox" : "radio"} name={kind === "multiple_choice" ? `multiple-correct-${editingQuestionId ?? "new"}` : "single-correct-answer"} aria-label={`Correct answer: Option ${index + 1}`} checked={kind === "multiple_choice" ? multipleCorrectKeys.includes(option.key) : singleCorrectKey === option.key} onChange={(event) => { if (kind === "multiple_choice") setMultipleCorrectKeys((current) => event.target.checked ? [...new Set([...current, option.key])] : current.filter((key) => key !== option.key)); else setSingleCorrectKey(option.key); }} />Correct</label><Button type="button" size="sm" variant="ghost" aria-label={`Remove option ${index + 1}`} onClick={() => removeOption(option.key)} disabled={options.length <= 2}>Remove</Button></div>)}<Button type="button" size="sm" variant="outline" onClick={() => setOptions((current) => [...current, { key: `option-${nextOptionKey.current++}`, text: "" }])} disabled={options.length >= 8}>Add option</Button><p className="text-xs text-muted-foreground">{kind === "multiple_choice" ? "Check every correct answer." : "Choose the one correct answer."}</p></fieldset>}<div className="flex flex-wrap gap-2"><Button type="submit" disabled={!activeBank || working}>{working ? "Saving…" : editingQuestionId ? "Save changes" : "Add question"}</Button>{editingQuestionId && <Button type="button" variant="outline" onClick={resetQuestionEditor} disabled={working}>Cancel edit</Button>}</div></form></CardContent></Card></div>
+    <Card><CardHeader><CardTitle className="text-base">Questions in this bank</CardTitle><CardDescription>Correct answer keys are shown only in this administrator workspace.</CardDescription></CardHeader><CardContent className="space-y-3"><Input value={questionSearch} onChange={(event) => setQuestionSearch(event.target.value)} placeholder="Search question text, type, or difficulty" aria-label="Search questions" />{questions.length === 0 ? <Empty title="No questions in this bank" detail="Create a question above to make it available for examinations." /> : visibleQuestions.length === 0 ? <Empty title="No matching questions" detail="Try another search term." /> : visibleQuestions.map((question) => <div key={question.id} className="rounded-lg border p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="max-w-3xl text-sm font-medium">{question.question_text}</p><Badge variant="outline" className="mt-2 capitalize">{question.question_type.replaceAll("_", " ")}</Badge></div><Button type="button" size="sm" variant="outline" onClick={() => editQuestion(question)}>Edit question</Button></div><p className="mt-2 text-xs text-muted-foreground">{question.marks} marks · {question.subject} · {question.difficulty}</p>{question.options.length > 0 && <p className="mt-2 text-xs leading-5 text-muted-foreground">Answer key: {question.options.filter((option) => option.is_correct).map((option) => option.text).join(", ")}</p>}</div>)}</CardContent></Card>
   </div>;
 }
 

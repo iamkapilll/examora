@@ -331,6 +331,22 @@ def test_question_validation_lifecycle_and_assignment_removal(
         headers=admin_headers,
     )
     assert bad.status_code == 422
+    invalid_multiple = client.post(
+        f"/api/v1/admin/question-banks/{invalid_question.json()['id']}/questions",
+        json={
+            "question_type": "multiple_choice",
+            "question_text": "Choose all that apply.",
+            "subject": "Math",
+            "marks": 1,
+            "options": [
+                {"text": "First", "is_correct": False},
+                {"text": "Second", "is_correct": False},
+            ],
+        },
+        headers=admin_headers,
+    )
+    assert invalid_multiple.status_code == 422
+    assert "at least one correct answer" in invalid_multiple.json()["detail"][0]["msg"]
     exam_id, _ = create_demo_exam(client, admin_headers, student_id)
     removed = client.delete(
         f"/api/v1/admin/exams/{exam_id}/assignments/{student_id}", headers=admin_headers
@@ -340,6 +356,103 @@ def test_question_validation_lifecycle_and_assignment_removal(
         client.post(f"/api/v1/admin/exams/{exam_id}/publish", headers=admin_headers).status_code
         == 409
     )
+
+
+def test_question_crud_supports_every_type_and_multiple_correct_options(
+    client, database_session, csrf_headers
+):
+    _admin, admin_headers = sign_in_admin(client, database_session, csrf_headers)
+    bank_response = client.post(
+        "/api/v1/admin/question-banks",
+        json={"name": "Question Type Regression Bank", "subject": "General"},
+        headers=admin_headers,
+    )
+    assert bank_response.status_code == 201, bank_response.text
+    bank_id = bank_response.json()["id"]
+    cases = [
+        (
+            "single_choice",
+            [
+                {"text": "A", "is_correct": True},
+                {"text": "B", "is_correct": False},
+            ],
+        ),
+        (
+            "multiple_choice",
+            [
+                {"text": "A", "is_correct": True},
+                {"text": "B", "is_correct": False},
+                {"text": "C", "is_correct": True},
+            ],
+        ),
+        (
+            "true_false",
+            [
+                {"text": "True", "is_correct": False},
+                {"text": "False", "is_correct": True},
+            ],
+        ),
+        ("short_answer", []),
+        ("long_answer", []),
+    ]
+
+    created: dict[str, dict] = {}
+    for question_type, options in cases:
+        response = client.post(
+            f"/api/v1/admin/question-banks/{bank_id}/questions",
+            json={
+                "question_type": question_type,
+                "question_text": f"Regression question for {question_type}",
+                "subject": "General",
+                "marks": 2,
+                "options": options,
+            },
+            headers=admin_headers,
+        )
+        assert response.status_code == 201, response.text
+        created[question_type] = response.json()
+        assert len(response.json()["options"]) == len(options)
+
+    multi = created["multiple_choice"]
+    assert [option["is_correct"] for option in multi["options"]] == [True, False, True]
+    edited_options = [
+        {"text": "Updated A", "is_correct": False},
+        {"text": "Updated B", "is_correct": True},
+        {"text": "Updated C", "is_correct": True},
+        {"text": "Added D", "is_correct": False},
+    ]
+    edited = client.patch(
+        f"/api/v1/admin/questions/{multi['id']}",
+        json={
+            "question_type": "multiple_choice",
+            "question_text": "Edited multiple-answer question",
+            "options": edited_options,
+        },
+        headers=admin_headers,
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["question_type"] == "multiple_choice"
+    assert [option["text"] for option in edited.json()["options"]] == [
+        "Updated A",
+        "Updated B",
+        "Updated C",
+        "Added D",
+    ]
+    assert [option["is_correct"] for option in edited.json()["options"]] == [
+        False,
+        True,
+        True,
+        False,
+    ]
+
+    changed_type = client.patch(
+        f"/api/v1/admin/questions/{multi['id']}",
+        json={"question_type": "long_answer", "options": []},
+        headers=admin_headers,
+    )
+    assert changed_type.status_code == 200, changed_type.text
+    assert changed_type.json()["question_type"] == "long_answer"
+    assert changed_type.json()["options"] == []
 
 
 def test_required_proctoring_requires_consent_and_links_session_to_attempt(

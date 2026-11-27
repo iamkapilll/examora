@@ -124,6 +124,7 @@ class QuestionCreate(StrictModel):
 
 
 class QuestionPatch(StrictModel):
+    question_type: QuestionType | None = None
     question_text: str | None = Field(default=None, min_length=1, max_length=12000)
     subject: str | None = Field(default=None, min_length=1, max_length=120)
     difficulty: Difficulty | None = None
