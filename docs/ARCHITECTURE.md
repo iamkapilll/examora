@@ -33,6 +33,13 @@ discarded; eligible observations are stored as events for student history and ad
 review. Derived browser and audio-level signals follow the same event path. Operational
 identity verification is gated off until real-data calibration is approved.
 
+Phase 4 adds a separate examination workflow. Admin requests author exams and question banks;
+student requests create assigned, server-timed attempts from immutable question snapshots.
+Answers autosave over REST and are graded from server-side snapshots. A background lifecycle
+sweep expires overdue attempts and advances exam state. Authenticated WebSockets send status
+and monitoring updates, while REST/database state remains authoritative. See
+[the examination engine](EXAMINATION_ENGINE.md) and [WebSocket design](WEBSOCKET_ARCHITECTURE.md).
+
 The rewrite keeps browser requests on the Next.js origin, so the browser can send the
 HttpOnly session cookie without enabling cross-origin credential sharing. The API accepts
 the configured database URL through SQLAlchemy's URL parser, selecting Psycopg 3 while
@@ -76,6 +83,8 @@ provided by the browser.
 | `backend/app/api/routes/admin.py` | Admin-only overview with actual account counts. |
 | `backend/app/api/routes/system.py` | Liveness and database-readiness checks. |
 | `backend/app/api/routes/proctoring.py` | Student consent/enrollment/session APIs and administrator event review APIs. |
+| `backend/app/api/routes/examinations.py` | Admin exam authoring, question banks, assignments, monitoring, grading, results, analytics, and student exam/attempt/result APIs. |
+| `backend/app/api/routes/exam_websockets.py` | Origin-checked, cookie-authenticated student attempt and admin monitoring sockets. |
 | `backend/app/core/config.py` | Validates environment-backed settings and protects production cookie configuration. |
 | `backend/app/core/security.py` | Argon2 password helpers and signed, expiring JWT helpers. |
 | `backend/app/dependencies/auth.py` | Request-scoped database, authentication, CSRF, and role dependencies. |
@@ -83,8 +92,11 @@ provided by the browser.
 | `backend/app/db/connection.py` | Selects Psycopg 3 without dropping PostgreSQL URL query parameters. |
 | `backend/app/models/user.py` | SQLAlchemy `users` table and student/admin role values. |
 | `backend/app/models/proctoring.py` | Consent, encrypted face enrollment, proctoring sessions, and reviewable events. |
+| `backend/app/models/examination.py` | Question banks, questions, exams, assignments, attempts, answers, grades, and results. |
+| `backend/app/exams/` | Examination catalog, immutable snapshots, attempt lifecycle, autosave, grading, analytics, and process-local live connections. |
 | `backend/app/proctoring/` | Frame validation, YuNet/MediaPipe analysis, approximate pose/gaze, rules, audio/browser signals, encryption, enrollment, and session services. |
-| `backend/alembic/versions/0003_create_proctoring.py` | Additive Phase 3 schema migration; pending application to Neon. |
+| `backend/alembic/versions/0003_create_proctoring.py` | Additive Phase 3 schema migration; applied to Neon. |
+| `backend/alembic/versions/0004_examination_platform.py` | Additive Phase 4 schema migration; applied to configured Neon. |
 | `backend/app/schemas/` | Pydantic request validation and safe response shapes. |
 | `backend/app/services/auth.py` | Account creation, password verification, and duplicate-email handling. |
 | `backend/app/scripts/create_admin.py` | Interactive administrator provisioning; credentials are not hardcoded. |
@@ -96,10 +108,14 @@ provided by the browser.
 | `frontend/src/components/auth-provider.tsx` | Restores the current account from the HttpOnly cookie on refresh. |
 | `frontend/src/components/route-guards.tsx` | Loading, guest, and role-aware client route handling. |
 | `frontend/src/components/dashboard-shell.tsx` | Responsive role-specific navigation and account controls. |
-| `frontend/src/app/dashboard/page.tsx` | Honest student workspace with future features labeled as unavailable. |
+| `frontend/src/app/dashboard/page.tsx` | Redirects students to the examination workspace. |
+| `frontend/src/components/student-exams-page.tsx` | Assignment-filtered student examination list. |
+| `frontend/src/components/examination-attempt-workspace.tsx` | Timed attempt, autosave, navigation, proctoring preview, and submission UI. |
+| `frontend/src/components/admin-examination-workspace.tsx` | Admin exam authoring, assignment, monitoring, grading, results, and analytics UI. |
+| `frontend/src/lib/examinations.ts` | Typed examination API and WebSocket configuration. |
 | `frontend/src/app/proctoring/` | Student consent, camera, enrollment, session controls, diagnostics, and event history. |
 | `frontend/src/app/admin/proctoring/` | Administrator session and event review workspace. |
-| `frontend/src/app/admin/` | Live account and ML overviews, plus administrator-only features. |
+| `frontend/src/app/admin/` | Admin examination workspaces alongside account, ML, and proctoring features. |
 | `frontend/src/app/settings/page.tsx` | Displays real profile and account status information. |
 | `frontend/src/components/ui/` | shadcn/ui components used across the interface. |
 | `frontend/src/components/auth-flow.test.tsx` | Authentication form and protected-route tests. |
@@ -118,5 +134,9 @@ provided by the browser.
 - Proctoring events are observations, not decisions. No automatic accusation, penalty, or
   examination termination is implemented. Camera and microphone permission requests are
   initiated only by the student workflow after consent.
-- Phase 3 data tables are created by additive migration 0003, which is applied to the
-  configured Neon database.
+- Phase 3 and Phase 4 tables are created by additive migrations 0003 and 0004; both are
+  applied to the configured Neon database.
+- Examination answer keys stay in server-side question snapshots. Student result detail only
+  includes keys and explanations when the exam's answer-release time has arrived.
+- The WebSocket connection manager is in-process memory. Multi-worker fanout requires a
+  shared broker before horizontally scaling the real-time service.

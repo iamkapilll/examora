@@ -1,54 +1,79 @@
 # Examora AI
 
-Examora AI is an online exam proctoring platform foundation. **Phases 1–3 are implemented
-in the application:** secure accounts, role-based access, a PostgreSQL-backed API,
-responsive student and administrator workspaces, a consent-based machine-learning engine,
-and human-reviewed proctoring observations. Additive migration `0003_create_proctoring`
-is applied to the configured Neon database.
+Examora AI is an online examination platform with role-based accounts, question authoring,
+scheduled delivery, timed attempts, autosaved answers, grading, published results, and
+consent-based human-reviewed proctoring observations. **Phases 1–4 are implemented.** The
+configured Neon database is at additive migration `0004_examination_platform`.
 
-> **Scope boundary:** Phase 3 collects sampled webcam and optional derived audio signals
-> only after explicit consent. Operational identity verification remains disabled pending
-> consented real-data evaluation and threshold calibration. Signals support human review;
-> the system does not accuse students, apply penalties, or end examinations.
+> Operational identity verification remains disabled pending consented real-data evaluation
+> and threshold calibration. Proctoring signals support human review; they do not accuse
+> students, apply penalties, change scores, or end examinations.
 
 ## What is included
 
 - **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Psycopg 3, PostgreSQL,
   Alembic, Argon2, and expiring JWTs in HttpOnly cookies.
-- **Machine learning:** dataset validation, OpenCV preprocessing, SFace 128-D embeddings
-  (Apache-2.0) with YuNet detection (MIT), KNN/SVM/Random Forest/Logistic Regression,
-  session-separated evaluation, FAR/FRR/ROC-AUC, claimed-identity verification, Joblib
-  artifacts, and PostgreSQL model metadata.
+- **Examination engine:** owned question banks, randomized immutable exam snapshots,
+  assignment and schedule controls, server-timed attempts, revision-aware autosave,
+  automatic objective grading, administrator grading, moderated result publication,
+  analytics, and student/admin WebSockets.
+- **Machine learning and proctoring:** dataset validation, OpenCV preprocessing, SFace
+  embeddings, four classifiers, session-separated evaluation, consented sampled webcam
+  analysis, optional derived audio/browser observations, and human review.
 - **Frontend:** Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Lucide React,
-  Vitest, and responsive student and administrator workspaces, including `/admin/ml`,
-  `/proctoring`, and `/admin/proctoring`.
-- **Database:** two Alembic migrations are applied to the dedicated Examora Neon database:
-  `0001_create_users` and `0002_create_ml_models`. Automated backend tests use an isolated
-  in-memory SQLite database. Migration `0003_create_proctoring` is applied to Neon.
-- **Teaching and docs:** eight executable notebooks using synthetic non-biometric data and
-  five Phase 2 guides.
-- **Privacy and security:** public registration is student-only; administrator accounts
-  are created through an interactive CLI; mutating authentication requests use CSRF
-  protection. Password hashes, database credentials, facial images, embeddings, and model
-  binaries are never sent to the browser or committed to Git.
+  Vitest, student examination and result workflows, and administrator authoring, monitoring,
+  grading, analytics, ML, and proctoring workspaces.
+- **Privacy and security:** public registration is student-only; administrator accounts are
+  created through an interactive CLI; mutating requests use CSRF protection; correct answers
+  are not sent during attempts; raw camera/audio are not retained by examination monitoring.
 
-## Start here
+## Start locally (PowerShell)
 
-1. Follow [Phase 1 setup](docs/PHASE_1.md) to configure the local environment, run the API
-   and web application, and create an administrator.
-2. Follow [Phase 2](docs/PHASE_2.md) to install ML dependencies, run the synthetic pipeline,
-   apply the ML migration, and open `/admin/ml`.
-3. Follow [Phase 3](docs/PHASE_3.md) to install the optional vision runtime, check local
-   model files, inspect/apply migration 0003, and run the student/admin workflows.
-4. Read [the architecture guide](docs/ARCHITECTURE.md) for diagrams and a file-by-file
-   orientation.
-5. Use [the API reference](docs/API_DOCUMENTATION.md) and [the roadmap](docs/ROADMAP.md)
-   for endpoint behavior and phase boundaries.
-6. Review the [vision](docs/COMPUTER_VISION.md), [proctoring engine](docs/PROCTORING_ENGINE.md),
-   [enrollment](docs/FACE_ENROLLMENT.md), and [privacy](docs/PROCTORING_PRIVACY.md) guides.
-7. Learn the concepts in [ML fundamentals](docs/ML_FUNDAMENTALS.md),
-   [the ML pipeline](docs/ML_PIPELINE.md), [model evaluation](docs/MODEL_EVALUATION.md), and
-   the [dataset guide](docs/DATASET_GUIDE.md).
+Use your configured local environment and existing administrator/student accounts. Do not
+put database credentials in commands or commit `.env` files.
+
+```powershell
+Set-Location 'C:\Users\L E N O V O\Desktop\PROJECT-LEARNING\PROJECTS\examora-ai\backend'
+.\.venv\Scripts\Activate.ps1
+python -m alembic current
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
+```
+
+In a second PowerShell window:
+
+```powershell
+Set-Location 'C:\Users\L E N O V O\Desktop\PROJECT-LEARNING\PROJECTS\examora-ai\frontend'
+npm run dev -- --hostname 127.0.0.1 --port 3001
+```
+
+Open `http://127.0.0.1:3001`. The API documentation is at `http://127.0.0.1:8001/docs`.
+If using local PostgreSQL, first configure the local `backend/.env` and run
+`python -m alembic upgrade head` from `backend`.
+
+## Phase 4 demonstration data
+
+The development-only, idempotent seed command creates or repairs one synthetic algebra exam
+and can assign it to existing accounts. It refuses to run unless `APP_ENV=development` and
+does not create accounts or choose default credentials. Use actual existing emails:
+
+```powershell
+Set-Location 'C:\Users\L E N O V O\Desktop\PROJECT-LEARNING\PROJECTS\examora-ai\backend'
+python -m app.scripts.seed_demo_exam --admin-email 'existing-admin@example.com' --assign-email 'existing-student@example.com'
+```
+
+Do not run demo seeding against production or the configured Neon database. The Phase 4
+migration is applied there, but no demonstration exam or student data was seeded.
+
+## Guides
+
+- [Phase 1 setup](docs/PHASE_1.md), [Phase 2](docs/PHASE_2.md), [Phase 3](docs/PHASE_3.md),
+  and [Phase 4](docs/PHASE_4.md)
+- [Architecture](docs/ARCHITECTURE.md), [API reference](docs/API_DOCUMENTATION.md), and
+  [roadmap](docs/ROADMAP.md)
+- [Examination workflow](docs/EXAMINATION_WORKFLOW.md), [engine rules](docs/EXAMINATION_ENGINE.md),
+  [grading](docs/GRADING_ENGINE.md), and [WebSocket design](docs/WEBSOCKET_ARCHITECTURE.md)
+- [Proctoring privacy](docs/PROCTORING_PRIVACY.md), [vision](docs/COMPUTER_VISION.md),
+  [enrollment](docs/FACE_ENROLLMENT.md), and the Phase 2 ML guides
 
 The root `.gitignore` excludes virtual environments, local `.env` files, local databases,
 biometric data, and model artifacts. Never commit credentials or personal data.
