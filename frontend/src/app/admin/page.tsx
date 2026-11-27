@@ -68,12 +68,12 @@ function AdminOverviewContent() {
           <p className="text-sm text-muted-foreground">Administration workspace</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Overview</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Account information and machine-learning metadata are live. Examination and proctoring
-            operations remain disabled in Phase 2.
+            Account information, machine-learning metadata, and human-reviewed proctoring sessions
+            are available in this workspace.
           </p>
         </div>
         <Badge variant="outline" className="w-fit rounded-full px-3 py-1.5">
-          Phase 2 · Administration
+          Phase 3 · Administration
         </Badge>
       </section>
 
@@ -140,16 +140,15 @@ function AdminOverviewContent() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">What&apos;s available now</CardTitle>
-            <CardDescription>Account access, role controls, and ML metadata are live.</CardDescription>
+            <CardTitle className="text-base">Review policy</CardTitle>
+            <CardDescription>Proctoring observations require administrator review.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-start gap-3 rounded-lg border bg-muted/20 p-4">
               <ShieldCheck size={17} className="mt-0.5" aria-hidden="true" />
               <p className="text-xs leading-5 text-muted-foreground">
-                Account totals are real database values. The Machine learning workspace shows
-                registered models and measured evaluation without fabricating metrics. Other
-                dashboard sections are clearly marked as coming in later phases.
+                Camera, gaze, head pose, browser, and audio signals are contextual observations.
+                They do not automatically accuse a student, apply a penalty, or end an exam.
               </p>
             </div>
           </CardContent>

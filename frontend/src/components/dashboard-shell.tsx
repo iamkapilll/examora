@@ -10,7 +10,6 @@ import {
   ClipboardCheck,
   FileClock,
   LayoutDashboard,
-  ListChecks,
   LockKeyhole,
   LogOut,
   Menu,
@@ -36,6 +35,7 @@ type NavigationItem = {
 
 const studentNavigation: NavigationItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/proctoring", label: "Proctoring", icon: Activity },
   { href: "/dashboard#examinations", label: "Examinations", icon: BookOpenCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -44,9 +44,7 @@ const adminNavigation: NavigationItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/students", label: "Students", icon: Users },
   { href: "/admin/examinations", label: "Examinations", icon: BookOpenCheck },
-  { href: "/admin/live-monitoring", label: "Live monitoring", icon: Activity },
-  { href: "/admin/proctoring-events", label: "Proctoring events", icon: ListChecks },
-  { href: "/admin/human-review", label: "Human review", icon: ClipboardCheck },
+  { href: "/admin/proctoring", label: "Proctoring review", icon: ClipboardCheck },
   { href: "/admin/ml", label: "Machine learning", icon: BarChart3 },
   { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -118,7 +116,7 @@ export function DashboardShell({
               <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
               {item.label}
               {role === "admin" &&
-                !["/admin", "/admin/ml", "/settings"].includes(item.href) && (
+                !["/admin", "/admin/ml", "/admin/proctoring", "/settings"].includes(item.href) && (
                   <span className="ml-auto text-[10px] text-muted-foreground">Soon</span>
                 )}
             </Link>
@@ -128,7 +126,7 @@ export function DashboardShell({
       <div className="mx-4 my-4 rounded-xl border bg-card p-4">
         <p className="text-xs font-medium">Built with privacy in mind</p>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-          Consent-based ML metadata only. No live webcam monitoring in Phase 2.
+          Consented signals with human review. No automatic penalties.
         </p>
       </div>
       <Separator />
@@ -186,7 +184,7 @@ export function DashboardShell({
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden rounded-full border px-2.5 py-1 text-[10px] font-medium text-muted-foreground sm:inline-flex">
-              Phase 2 · ML engine
+              Phase 3 · Proctoring
             </span>
             <ThemeToggle />
           </div>
