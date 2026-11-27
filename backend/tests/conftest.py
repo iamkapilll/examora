@@ -1,3 +1,4 @@
+# ruff: noqa: E402 - environment variables must be set before importing the app.
 import os
 import tempfile
 from pathlib import Path
