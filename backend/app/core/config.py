@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # Dedicated key material for biometric template encryption. Required in
     # production; local development falls back to JWT_SECRET_KEY with a warning.
     biometric_encryption_key: SecretStr | None = None
+    websocket_allowed_origins: str = "http://localhost:3001,http://127.0.0.1:3001"
 
     @field_validator("database_url")
     @classmethod
@@ -54,6 +55,18 @@ class Settings(BaseSettings):
             raise ValueError("BIOMETRIC_ENCRYPTION_KEY must be at least 32 characters.")
         return value
 
+    @field_validator("websocket_allowed_origins")
+    @classmethod
+    def validate_websocket_origins(cls, value: str) -> str:
+        origins = [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+        if not origins or any(
+            origin == "*" or not origin.startswith(("http://", "https://")) for origin in origins
+        ):
+            raise ValueError(
+                "WEBSOCKET_ALLOWED_ORIGINS must list explicit HTTP(S) origins separated by commas."
+            )
+        return ",".join(dict.fromkeys(origins))
+
     @model_validator(mode="after")
     def require_secure_production_cookies(self) -> "Settings":
         if self.app_env == "production" and not self.cookie_secure:
@@ -63,6 +76,13 @@ class Settings(BaseSettings):
         if self.app_env == "production" and self.biometric_encryption_key is None:
             raise ValueError(
                 "BIOMETRIC_ENCRYPTION_KEY must be set in production for biometric data at rest."
+            )
+        if self.app_env == "production" and any(
+            "localhost" in origin or "127.0.0.1" in origin
+            for origin in self.websocket_allowed_origins.split(",")
+        ):
+            raise ValueError(
+                "Production WEBSOCKET_ALLOWED_ORIGINS must use the deployed frontend origin."
             )
         return self
 

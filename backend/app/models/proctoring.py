@@ -174,6 +174,12 @@ class ProctoringSession(Base):
         ForeignKey("face_enrollments.id", ondelete="SET NULL"),
         nullable=True,
     )
+    exam_attempt_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("examination_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[SessionStatus] = mapped_column(
         _enum(SessionStatus, "proctoringsessionstatus"),
         nullable=False,
@@ -193,12 +199,8 @@ class ProctoringSession(Base):
     last_activity_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    frame_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    event_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
+    frame_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    event_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     termination_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     details: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")
@@ -277,6 +279,4 @@ class ProctoringEvent(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    __table_args__ = (
-        Index("ix_proctoring_events_session_occurred", "session_id", "occurred_at"),
-    )
+    __table_args__ = (Index("ix_proctoring_events_session_occurred", "session_id", "occurred_at"),)

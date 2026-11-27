@@ -8,12 +8,13 @@ from collections import defaultdict, deque
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.dependencies.auth import Database, require_csrf
 from app.dependencies.roles import AdminUser, StudentUser
+from app.exams.realtime import publish_proctoring_event
 from app.models.proctoring import (
     EventSeverity,
     ProctoringEvent,
@@ -110,6 +111,23 @@ def _owned_session(database: Database, user: User, session_id: UUID) -> Proctori
     if session is None:
         raise HTTPException(status_code=404, detail="Proctoring session not found.")
     return session
+
+
+def _queue_attempt_observation(
+    background: BackgroundTasks,
+    database: Database,
+    session: ProctoringSession,
+    event: dict | None,
+) -> None:
+    if event is None or session.exam_attempt_id is None:
+        return
+    from app.models.examination import ExaminationAttempt
+
+    attempt = database.get(ExaminationAttempt, session.exam_attempt_id)
+    if attempt is not None:
+        background.add_task(
+            publish_proctoring_event, attempt.examination_id, attempt.id, event
+        )
 
 
 def _consent_response(consent) -> ConsentResponse:
@@ -282,6 +300,7 @@ def analyze_webcam_frame(
     body: FrameAnalysisRequest,
     user: StudentUser,
     database: Database,
+    background: BackgroundTasks,
 ) -> dict:
     _rate_limit(user, "frames", limit=150)
     session = _owned_session(database, user, session_id)
@@ -289,6 +308,8 @@ def analyze_webcam_frame(
         require_active(session)
         result = analyze_frame(database, session, user, body.frame)
         database.commit()
+        for event in result["events"]:
+            _queue_attempt_observation(background, database, session, event)
         return result
     except (FrameLimitReached, FrameRateLimited, SessionNotActive) as error:
         database.rollback()
@@ -304,6 +325,7 @@ def browser_observation(
     body: BrowserObservationRequest,
     user: StudentUser,
     database: Database,
+    background: BackgroundTasks,
 ) -> dict:
     _rate_limit(user, "browser-events", limit=120)
     session = _owned_session(database, user, session_id)
@@ -325,10 +347,12 @@ def browser_observation(
             confidence=observation.confidence,
             details=observation.details,
         )
+        serialized_event = serialize_event(event) if event else None
         database.commit()
+        _queue_attempt_observation(background, database, session, serialized_event)
         return {
             "accepted": True,
-            "event": serialize_event(event) if event else None,
+            "event": serialized_event,
             "observation": observation.to_dict(),
         }
     except (BrowserEventError, SessionNotActive) as error:
@@ -342,6 +366,7 @@ def audio_observation(
     body: AudioObservationRequest,
     user: StudentUser,
     database: Database,
+    background: BackgroundTasks,
 ) -> dict:
     _rate_limit(user, "audio-events", limit=30)
     session = _owned_session(database, user, session_id)
@@ -363,8 +388,10 @@ def audio_observation(
                 confidence=observation.confidence,
                 details=observation.details,
             )
+            serialized_event = serialize_event(event) if event else None
             database.commit()
-            return {"event": serialize_event(event) if event else None}
+            _queue_attempt_observation(background, database, session, serialized_event)
+            return {"event": serialized_event}
         analysis = analyze_audio_level(body.rms, body.peak, body.duration_seconds)
         if analysis.sustained:
             observation = normalize_audio_event(
@@ -387,8 +414,10 @@ def audio_observation(
             )
         else:
             event = None
+        serialized_event = serialize_event(event) if event else None
         database.commit()
-        return {"analysis": analysis.to_dict(), "event": serialize_event(event) if event else None}
+        _queue_attempt_observation(background, database, session, serialized_event)
+        return {"analysis": analysis.to_dict(), "event": serialized_event}
     except (AudioAnalysisError, BrowserEventError, SessionNotActive) as error:
         database.rollback()
         raise HTTPException(status_code=422, detail=str(error)) from error
