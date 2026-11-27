@@ -1,9 +1,9 @@
-# Phase 1 API reference
+# Phase 1 and Phase 2 API reference
 
 Interactive Swagger documentation is available at `/docs` while the API is running.
-Account endpoints are versioned under `/api/v1`; liveness and readiness remain at the
-root. JSON errors use a safe `detail` field and never return password hashes or token
-signing secrets.
+Account and ML metadata endpoints are versioned under `/api/v1`; liveness and readiness
+remain at the root. JSON errors use a safe `detail` field and never return password hashes,
+token signing secrets, facial images, embeddings, or model binaries.
 
 ## Authentication and CSRF flow
 
@@ -28,6 +28,14 @@ behavior is controlled by backend configuration.
 | `POST` | `/api/v1/auth/logout` | Clear the auth and CSRF cookies. | CSRF required |
 | `GET` | `/api/v1/auth/me` | Return the current safe account profile. | Authenticated |
 | `GET` | `/api/v1/admin/overview` | Return real student/admin/active account counts and the current admin. | Admin |
+| `GET` | `/api/v1/ml/status` | Return ML backend, dataset readiness, thresholds, algorithms, and local artifact counts. | Admin |
+| `GET` | `/api/v1/ml/models` | Return registered model summaries, newest first. | Admin |
+| `GET` | `/api/v1/ml/models/{model_id}` | Return full stored metadata for one model. | Admin |
+| `GET` | `/api/v1/ml/models/{model_id}/evaluation` | Return the stored measured evaluation report; HTTP 404 when absent. | Admin |
+
+ML endpoints read stored metadata only. They never start training, load a model artifact
+for public inference, or expose facial identification or verification routes. Mutating
+requests still require the Phase 1 CSRF token; these ML endpoints are read-only.
 
 ## Request shapes
 
