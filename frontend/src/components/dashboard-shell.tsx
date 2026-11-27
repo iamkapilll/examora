@@ -9,10 +9,15 @@ import {
   ChevronDown,
   ClipboardCheck,
   FileClock,
+  GraduationCap,
+  LineChart,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
   Menu,
+  PenLine,
+  Radio,
+  ScrollText,
   Settings,
   Users,
   X,
@@ -34,16 +39,21 @@ type NavigationItem = {
 };
 
 const studentNavigation: NavigationItem[] = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/exams", label: "Examinations", icon: BookOpenCheck },
+  { href: "/results", label: "Results", icon: GraduationCap },
   { href: "/proctoring", label: "Proctoring", icon: Activity },
-  { href: "/dashboard#examinations", label: "Examinations", icon: BookOpenCheck },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 const adminNavigation: NavigationItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/students", label: "Students", icon: Users },
-  { href: "/admin/examinations", label: "Examinations", icon: BookOpenCheck },
+  { href: "/admin/exams", label: "Examinations", icon: BookOpenCheck },
+  { href: "/admin/question-bank", label: "Question bank", icon: ScrollText },
+  { href: "/admin/monitoring", label: "Live monitoring", icon: Radio },
+  { href: "/admin/grading", label: "Manual grading", icon: PenLine },
+  { href: "/admin/results", label: "Results", icon: GraduationCap },
+  { href: "/admin/analytics", label: "Analytics", icon: LineChart },
   { href: "/admin/proctoring", label: "Proctoring review", icon: ClipboardCheck },
   { href: "/admin/ml", label: "Machine learning", icon: BarChart3 },
   { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock },
@@ -96,11 +106,9 @@ export function DashboardShell({
         {navigation.map((item) => {
           const Icon = item.icon;
           const active =
-            item.href.includes("#")
-              ? pathname === "/dashboard"
-              : item.href === "/admin"
-                ? pathname === item.href
-                : pathname === item.href;
+            item.href === "/admin" || item.href === "/exams"
+              ? pathname === item.href
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <Link
               key={item.href}
@@ -115,10 +123,6 @@ export function DashboardShell({
             >
               <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
               {item.label}
-              {role === "admin" &&
-                !["/admin", "/admin/ml", "/admin/proctoring", "/settings"].includes(item.href) && (
-                  <span className="ml-auto text-[10px] text-muted-foreground">Soon</span>
-                )}
             </Link>
           );
         })}
@@ -178,13 +182,15 @@ export function DashboardShell({
               <span className="font-medium text-foreground">
                 {pathname === "/settings"
                   ? "Settings"
-                  : navigation.find((item) => item.href === pathname)?.label ?? "Overview"}
+                  : navigation.find((item) => item.href === pathname)?.label ??
+                    [...navigation].reverse().find((item) => pathname.startsWith(`${item.href}/`))?.label ??
+                    "Overview"}
               </span>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden rounded-full border px-2.5 py-1 text-[10px] font-medium text-muted-foreground sm:inline-flex">
-              Phase 3 · Proctoring
+              Examination platform
             </span>
             <ThemeToggle />
           </div>
