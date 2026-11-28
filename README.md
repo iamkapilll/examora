@@ -305,15 +305,17 @@ examora-ai/
 - PostgreSQL reserved for local development
 - Git
 
+
 ### Clone and install
 
 Clone the repository and enter its directory before setting up the project.
 
-~~~powershell
+```powershell
 git clone https://github.com/iamkapilll/examora-ai.git
 Set-Location examora-ai
 
 py -3.12 -m venv backend\.venv
+```
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-ml.txt
 backend\.venv\Scripts\python.exe -m pip install --no-deps -r backend\requirements-proctoring.txt
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
