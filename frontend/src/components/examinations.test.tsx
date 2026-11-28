@@ -112,6 +112,91 @@ describe("student examination workflow", () => {
     });
   });
 
+  it("checks the required microphone track and resumes audio analysis before starting", async () => {
+    const videoTrack = { stop: vi.fn() };
+    const audioTrack = { stop: vi.fn() };
+    const stream = {
+      getVideoTracks: () => [videoTrack],
+      getAudioTracks: () => [audioTrack],
+      getTracks: () => [videoTrack, audioTrack],
+    } as unknown as MediaStream;
+    const getUserMedia = vi.fn().mockResolvedValue(stream);
+    const previousMediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    const resume = vi.fn(async () => undefined);
+    const close = vi.fn(async () => undefined);
+    class AudioContextMock {
+      state: AudioContextState = "running";
+      resume = resume;
+      close = close;
+    }
+    vi.stubGlobal("AudioContext", AudioContextMock);
+    vi.mocked(examinationApi.studentExam).mockResolvedValue({
+      ...exam,
+      require_proctoring: true,
+      require_microphone: true,
+      answer_release_at: null,
+      consent_granted: true,
+      enrollment_available: false,
+      identity_verification_enabled: false,
+      identity_note: "Identity matching is disabled.",
+      attempt_history: [],
+    });
+    vi.mocked(examinationApi.startAttempt).mockResolvedValue({ id: "mic-attempt" } as never);
+    const user = userEvent.setup();
+
+    render(<StudentExamDetail examId={exam.id} />);
+    await user.click(await screen.findByRole("button", { name: "Start examination" }));
+
+    await waitFor(() => expect(examinationApi.startAttempt).toHaveBeenCalledWith(exam.id, true));
+    expect(getUserMedia).toHaveBeenCalledWith({ video: true, audio: true });
+    expect(resume).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(videoTrack.stop).toHaveBeenCalledOnce();
+    expect(audioTrack.stop).toHaveBeenCalledOnce();
+    expect(router.push).toHaveBeenCalledWith(`/exams/${exam.id}/attempt?attemptId=mic-attempt`);
+    if (previousMediaDevices) Object.defineProperty(navigator, "mediaDevices", previousMediaDevices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
+    vi.unstubAllGlobals();
+  });
+
+  it("refreshes stale draft availability after an administrator publishes the exam", async () => {
+    vi.mocked(examinationApi.studentExam)
+      .mockResolvedValueOnce({
+        ...exam,
+        status: "draft",
+        can_start: false,
+        availability_reason: "This examination has not been published.",
+        answer_release_at: null,
+        consent_granted: false,
+        enrollment_available: false,
+        identity_verification_enabled: false,
+        identity_note: "Identity matching is disabled.",
+        attempt_history: [],
+      })
+      .mockResolvedValueOnce({
+        ...exam,
+        answer_release_at: null,
+        consent_granted: false,
+        enrollment_available: false,
+        identity_verification_enabled: false,
+        identity_note: "Identity matching is disabled.",
+        attempt_history: [],
+      });
+    const user = userEvent.setup();
+    render(<StudentExamDetail examId={exam.id} />);
+
+    const start = await screen.findByRole("button", { name: "Start examination" });
+    expect(start).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Refresh availability" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start examination" })).toBeEnabled());
+    expect(examinationApi.studentExam).toHaveBeenCalledTimes(2);
+  });
+
   it("autosaves an answer and confirms final submission", async () => {
     const inProgress = {
       id: "be3962d1-d722-486d-8e4a-11e9f539aed5",

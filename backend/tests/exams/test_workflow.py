@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
 from app.models.examination import (
+    Examination,
     ExaminationAttempt,
     ExaminationResult,
 )
@@ -150,7 +152,7 @@ def test_full_attempt_autosave_automatic_and_manual_grading_publication(
         database_session.scalar(
             select(func.count())
             .select_from(ExaminationResult)
-                .where(ExaminationResult.attempt_id == UUID(attempt_id))
+            .where(ExaminationResult.attempt_id == UUID(attempt_id))
         )
         == 1
     )
@@ -358,6 +360,95 @@ def test_question_validation_lifecycle_and_assignment_removal(
     )
 
 
+def test_exam_schedule_round_trips_nepal_local_time_as_utc(client, database_session, csrf_headers):
+    _admin, admin_headers = sign_in_admin(client, database_session, csrf_headers)
+    starts_at = (datetime.now(UTC) + timedelta(hours=2)).astimezone(ZoneInfo("Asia/Kathmandu"))
+    ends_at = starts_at + timedelta(hours=1)
+    created = client.post(
+        "/api/v1/admin/exams",
+        json={
+            "title": "Nepal timezone regression",
+            "subject": "General",
+            "duration_minutes": 30,
+            "total_marks": 10,
+            "passing_marks": 5,
+            "starts_at": starts_at.isoformat(),
+            "ends_at": ends_at.isoformat(),
+        },
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    exam_id = UUID(created.json()["id"])
+    persisted = database_session.get(Examination, exam_id)
+    assert persisted is not None
+    assert persisted.starts_at.replace(tzinfo=UTC) == starts_at.astimezone(UTC)
+    assert persisted.ends_at.replace(tzinfo=UTC) == ends_at.astimezone(UTC)
+    assert datetime.fromisoformat(created.json()["starts_at"]) == starts_at.astimezone(UTC)
+
+    updated_start = starts_at + timedelta(minutes=15)
+    updated = client.patch(
+        f"/api/v1/admin/exams/{exam_id}",
+        json={"starts_at": updated_start.isoformat()},
+        headers=admin_headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert datetime.fromisoformat(updated.json()["starts_at"]) == updated_start.astimezone(UTC)
+    database_session.refresh(persisted)
+    assert persisted.starts_at.replace(tzinfo=UTC) == updated_start.astimezone(UTC)
+
+
+def test_publishing_requires_valid_content_and_student_state_uses_persisted_status(
+    client, database_session, csrf_headers
+):
+    student_id, student_headers, admin = _student_and_admin(client, database_session, csrf_headers)
+    client.post("/api/v1/auth/logout", headers=student_headers)
+    admin_headers = _admin_login(client, database_session, admin)
+    now = datetime.now(UTC)
+    draft = client.post(
+        "/api/v1/admin/exams",
+        json={
+            "title": "Blocked draft publication",
+            "subject": "General",
+            "duration_minutes": 30,
+            "total_marks": 10,
+            "passing_marks": 5,
+            "starts_at": (now + timedelta(hours=1)).isoformat(),
+            "ends_at": (now + timedelta(hours=2)).isoformat(),
+        },
+        headers=admin_headers,
+    )
+    assert draft.status_code == 201, draft.text
+    blocked = client.post(
+        f"/api/v1/admin/exams/{draft.json()['id']}/publish", headers=admin_headers
+    )
+    assert blocked.status_code == 422
+    assert "Add at least one question" in blocked.json()["detail"]
+    persisted_draft = client.get(f"/api/v1/admin/exams/{draft.json()['id']}").json()
+    assert persisted_draft["stored_status"] == "draft"
+
+    exam_id, _ = create_demo_exam(client, admin_headers, student_id)
+    published = client.get(f"/api/v1/admin/exams/{exam_id}")
+    assert published.status_code == 200
+    assert published.json()["stored_status"] == "published"
+
+    client.post("/api/v1/auth/logout", headers=admin_headers)
+    csrf = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "phase4-student@example.com",
+            "password": "Secure-phase4-student-password-2026",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert login.status_code == 200
+    available = client.get(f"/api/v1/exams/{exam_id}")
+    assert available.status_code == 200
+    assert available.json()["status"] == "active"
+    assert available.json()["can_start"] is True
+    assert available.json()["availability_reason"] is None
+
+
 def test_question_crud_supports_every_type_and_multiple_correct_options(
     client, database_session, csrf_headers
 ):
@@ -483,13 +574,53 @@ def test_required_proctoring_requires_consent_and_links_session_to_attempt(
         headers=headers,
     )
     assert consent.status_code == 200
+    standalone = client.post("/api/v1/proctoring/sessions", json={}, headers=headers)
+    assert standalone.status_code == 201, standalone.text
+    standalone_session_id = standalone.json()["id"]
     created = client.post(
         f"/api/v1/exams/{exam_id}/attempts", json={"proctoring_ready": True}, headers=headers
     )
     assert created.status_code == 201, created.text
     attempt_id = created.json()["id"]
+    assert created.json()["proctoring_session_id"] == standalone_session_id
     session = database_session.scalar(
         select(ProctoringSession).where(ProctoringSession.exam_attempt_id == UUID(attempt_id))
     )
     assert session is not None
+    assert str(session.id) == standalone_session_id
+    assert session.details["standalone_session_reused"] is True
     assert session.details["operational_verification"] is False
+    observed = client.post(
+        f"/api/v1/proctoring/sessions/{standalone_session_id}/events/browser",
+        json={"event_type": "tab_hidden"},
+        headers=headers,
+    )
+    assert observed.status_code == 200
+    assert observed.json()["event"]["event_type"] == "tab_hidden"
+    restored = client.get(f"/api/v1/attempts/{attempt_id}")
+    assert restored.status_code == 200
+    assert restored.json()["status"] == "in_progress"
+
+    client.post("/api/v1/auth/logout", headers=headers)
+    admin_headers = _admin_login(client, database_session, admin)
+    admin_detail = client.get(f"/api/v1/admin/attempts/{attempt_id}")
+    assert admin_detail.status_code == 200
+    assert admin_detail.json()["proctoring_session_id"] == standalone_session_id
+    assert [event["event_type"] for event in admin_detail.json()["proctoring_events"]] == [
+        "tab_hidden"
+    ]
+    client.post("/api/v1/auth/logout", headers=admin_headers)
+    csrf = client.get("/api/v1/auth/csrf").json()["csrf_token"]
+    client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "phase4-student@example.com",
+            "password": "Secure-phase4-student-password-2026",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    headers = {"X-CSRF-Token": client.cookies.get("csrf_token")}
+    submitted = client.post(f"/api/v1/attempts/{attempt_id}/submit", headers=headers)
+    assert submitted.status_code == 200
+    database_session.refresh(session)
+    assert session.status.value == "completed"

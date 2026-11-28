@@ -103,7 +103,10 @@ def _assert_no_attempts(database: Session, exam_id: UUID) -> None:
 
 
 def create_examination(database: Session, admin: User, payload: ExaminationCreate) -> Examination:
-    exam = Examination(created_by=admin.id, status=ExamStatus.DRAFT, **payload.model_dump())
+    values = payload.model_dump()
+    for key in ("starts_at", "ends_at", "answer_release_at"):
+        values[key] = as_utc(values[key])
+    exam = Examination(created_by=admin.id, status=ExamStatus.DRAFT, **values)
     database.add(exam)
     database.commit()
     database.refresh(exam)
@@ -122,11 +125,16 @@ def update_examination(database: Session, exam_id: UUID, payload: ExaminationUpd
         key: value if value is not None else getattr(exam, key) for key, value in updates.items()
     }
     values = {**{key: getattr(exam, key) for key in ExaminationCreate.model_fields}, **values}
+    for key in ("starts_at", "ends_at", "answer_release_at"):
+        values[key] = as_utc(values[key])
     try:
         valid = ExaminationCreate.model_validate(values)
     except Exception as error:
         raise ExaminationError(422, str(error)) from error
-    for key, value in valid.model_dump().items():
+    normalized = valid.model_dump()
+    for key in ("starts_at", "ends_at", "answer_release_at"):
+        normalized[key] = as_utc(normalized[key])
+    for key, value in normalized.items():
         setattr(exam, key, value)
     if exam.status == ExamStatus.PUBLISHED:
         _snapshot_questions(database, exam)

@@ -14,7 +14,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { examinationApi, type ExamDetail } from "@/lib/examinations";
 import { proctoringApi } from "@/lib/proctoring";
 
-function explain(error: unknown) { return error instanceof Error ? error.message : "Could not load examination details."; }
+function explain(error: unknown) {
+  if (error instanceof DOMException && error.name === "NotAllowedError") return "Camera or microphone permission was denied. Allow the required device in browser settings and try again.";
+  if (error instanceof DOMException && error.name === "NotFoundError") return "A required camera or microphone is not available on this device.";
+  return error instanceof Error ? error.message : "Could not load examination details.";
+}
 function dateTime(value: string) { return new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(new Date(value)); }
 
 function ExamDetailContent({ examId }: { examId: string }) {
@@ -26,6 +30,8 @@ function ExamDetailContent({ examId }: { examId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try { setExam(await examinationApi.studentExam(examId)); }
     catch (reason) { setError(explain(reason)); }
     finally { setLoading(false); }
@@ -42,9 +48,20 @@ function ExamDetailContent({ examId }: { examId: string }) {
         if (!consentChecked && !exam.consent_granted) throw new Error("Review and accept the examination monitoring notice before continuing.");
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser does not provide camera and microphone access.");
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: exam.require_microphone });
-        ready = Boolean(stream.getVideoTracks().length && (!exam.require_microphone || stream.getAudioTracks().length));
-        stream.getTracks().forEach((track) => track.stop());
-        if (!ready) throw new Error("A required camera or microphone is unavailable.");
+        let readinessContext: AudioContext | null = null;
+        try {
+          ready = Boolean(stream.getVideoTracks().length && (!exam.require_microphone || stream.getAudioTracks().length));
+          if (!ready) throw new Error("A required camera or microphone is unavailable.");
+          if (exam.require_microphone) {
+            if (!window.AudioContext) throw new Error("This browser cannot initialize microphone level analysis.");
+            readinessContext = new AudioContext();
+            await readinessContext.resume();
+            if (readinessContext.state !== "running") throw new Error("The browser could not activate microphone analysis. Allow microphone access and try again.");
+          }
+        } finally {
+          stream.getTracks().forEach((track) => track.stop());
+          if (readinessContext && readinessContext.state !== "closed") await readinessContext.close().catch(() => undefined);
+        }
         if (!exam.consent_granted) await proctoringApi.setConsent(true);
       }
       if (exam.require_fullscreen) {
@@ -113,7 +130,7 @@ function ExamDetailContent({ examId }: { examId: string }) {
               {error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
               <div className="flex flex-col justify-between gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center">
                 <div><p className="text-sm font-medium">{exam.availability_reason || "Your attempt will be timed on the server."}</p><p className="mt-1 text-xs text-muted-foreground">{exam.attempts_remaining} attempt(s) remaining · autosave is available while you work</p></div>
-                <Button size="lg" disabled={starting || (!exam.can_start && !exam.active_attempt_id) || (exam.require_proctoring && !exam.consent_granted && !consentChecked)} onClick={() => void begin()}>{starting ? "Checking readiness…" : exam.active_attempt_id ? "Resume examination" : "Start examination"}</Button>
+                <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={loading || starting} onClick={() => void load()}>Refresh availability</Button><Button size="lg" disabled={starting || (!exam.can_start && !exam.active_attempt_id) || (exam.require_proctoring && !exam.consent_granted && !consentChecked)} onClick={() => void begin()}>{starting ? "Checking readiness…" : exam.active_attempt_id ? "Resume examination" : "Start examination"}</Button></div>
               </div>
             </>
           )}

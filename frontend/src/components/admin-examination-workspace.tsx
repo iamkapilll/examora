@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/api";
+import { localDateTimeToIso, toLocalDateTimeInput } from "@/lib/exam-schedule";
 import { webSocketBaseUrl, type AdminExamination, type AdminQuestion, type ExamResult, type MonitoringSnapshot, type StudentRecord } from "@/lib/examinations";
 
 type Props = { section: "exams" | "new" | "detail" | "question-bank" | "students" | "monitoring" | "grading" | "results" | "analytics"; examId?: string };
@@ -20,9 +21,9 @@ type GradeQueue = { attempt_id: string; student_name: string; student_email: str
 type Analytics = { total_examinations: number; total_attempts: number; assigned_students: number; completion_rate: number | null; average_score_percent: number | null; highest_score_percent: number | null; lowest_score_percent: number | null; pass_rate: number | null; published_result_count: number; pending_manual_grading: number; score_distribution: Array<{ range: string; count: number }>; question_performance: Array<{ examination_question_id: string; question_text: string; attempt_count: number; average_marks: number | null; average_percent: number | null }>; proctoring_observations: Array<{ event_type: string; review_status: string; count: number }> };
 
 const types = ["single_choice", "multiple_choice", "true_false", "short_answer", "long_answer"] as const;
-const nowLocal = () => { const date = new Date(Date.now() + 60_000); date.setSeconds(0, 0); return date.toISOString().slice(0, 16); };
-const tomorrowLocal = () => { const date = new Date(Date.now() + 86_400_000); date.setSeconds(0, 0); return date.toISOString().slice(0, 16); };
-const asIso = (value: string) => new Date(value).toISOString();
+const nowLocal = () => { const date = new Date(Date.now() + 60_000); date.setSeconds(0, 0); return toLocalDateTimeInput(date); };
+const tomorrowLocal = () => { const date = new Date(Date.now() + 86_400_000); date.setSeconds(0, 0); return toLocalDateTimeInput(date); };
+const asIso = localDateTimeToIso;
 const describe = (reason: unknown) => reason instanceof Error ? reason.message : "The request could not be completed.";
 const fmtDate = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
@@ -110,6 +111,7 @@ function ExamManager({ examId }: { examId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const [clockNow, setClockNow] = useState<number | null>(null);
   const load = useCallback(async () => {
     try {
       const [detail, bankResult, assignmentResult] = await Promise.all([
@@ -121,6 +123,12 @@ function ExamManager({ examId }: { examId: string }) {
     } catch (reason) { setError(describe(reason)); }
   }, [examId]);
   useEffect(() => { queueMicrotask(() => { void load(); }); }, [load]);
+  useEffect(() => {
+    const updateClock = () => setClockNow(Date.now());
+    updateClock();
+    const timer = window.setInterval(updateClock, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!bankId) { queueMicrotask(() => setBankQuestions([])); return; }
     void apiRequest<{ questions: AdminQuestion[] }>(`/api/v1/admin/question-banks/${bankId}/questions?limit=200`)
@@ -146,7 +154,7 @@ function ExamManager({ examId }: { examId: string }) {
   }
   async function lifecycle(action: "publish" | "complete" | "archive") {
     if (!exam) return; setWorking(true); setError(null);
-    try { const updated = await apiRequest<AdminExamination>(`/api/v1/admin/exams/${exam.id}/${action}`, { method: "POST" }); setExam(updated); setNotice(`Examination ${action}d.`); }
+    try { const updated = await apiRequest<AdminExamination>(`/api/v1/admin/exams/${exam.id}/${action}`, { method: "POST" }); setExam(updated); setNotice(`Examination ${action === "publish" ? "published" : action === "complete" ? "completed" : "archived"}.`); }
     catch (reason) { setError(describe(reason)); }
     finally { setWorking(false); }
   }
@@ -171,6 +179,12 @@ function ExamManager({ examId }: { examId: string }) {
     finally { setWorking(false); }
   }
   const selectedBankQuestions = bankQuestions.filter((question) => !selectedQuestionIds.includes(question.id));
+  const publicationBlockers = exam ? [
+    ...(exam.question_count === 0 ? ["Add at least one question."] : []),
+    ...(Math.abs(exam.question_marks_total - exam.total_marks) > 0.01 ? ["Question marks must add up to the examination total."] : []),
+    ...(exam.questions.some((item) => !item.question.is_active) ? ["Every selected question must be active."] : []),
+    ...(clockNow !== null && new Date(exam.ends_at).getTime() <= clockNow ? ["The examination end time must be in the future. Update the schedule before publishing."] : []),
+  ] : [];
 
   if (!exam) return <div className="space-y-6"><PageHeading eyebrow="Examination" title="Examination details" description="Loading examination and linked questions, assignments, and attempts." />{error && <Alert message={error} />}{!error && <Loading />}</div>;
   return <div className="space-y-7">
@@ -178,7 +192,7 @@ function ExamManager({ examId }: { examId: string }) {
     {error && <Alert message={error} />}{notice && <p role="status" className="rounded-lg border p-3 text-sm">{notice}</p>}
     <div className="grid gap-3 sm:grid-cols-4"><Metric label="Status" value={exam.status} /><Metric label="Questions" value={`${exam.question_count} · ${exam.question_marks_total}/${exam.total_marks} marks`} /><Metric label="Assigned students" value={exam.assignment_count} /><Metric label="Attempts" value={exam.attempt_count} /></div>
     <ExamSettingsForm key={`${exam.id}-${exam.updated_at}`} exam={exam} disabled={working || !["draft", "published"].includes(exam.status) || exam.attempt_count > 0} onSave={saveSettings} onDelete={exam.attempt_count === 0 && ["draft", "published"].includes(exam.status) ? deleteExam : undefined} />
-    <Card><CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle className="text-base">Lifecycle</CardTitle><CardDescription>Published question snapshots protect existing history.</CardDescription></div><Badge variant="outline" className="capitalize">{exam.status}</Badge></div></CardHeader><CardContent className="flex flex-wrap gap-2">{exam.status === "draft" && <Button disabled={working || !exam.question_count || exam.question_marks_total !== exam.total_marks} onClick={() => void lifecycle("publish")}>Publish examination</Button>}{["published", "active"].includes(exam.status) && <Button variant="outline" disabled={working} onClick={() => void lifecycle("complete")}>Complete early</Button>}{exam.status !== "archived" && <Button variant="outline" disabled={working} onClick={() => void lifecycle("archive")}>Archive</Button>}<span className="self-center text-xs text-muted-foreground">Question marks must equal the configured total before publishing.</span></CardContent></Card>
+    <Card><CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle className="text-base">Lifecycle</CardTitle><CardDescription>Published question snapshots protect existing history.</CardDescription></div><Badge variant="outline" className="capitalize">{exam.status}</Badge></div></CardHeader><CardContent className="space-y-3"><div className="flex flex-wrap gap-2">{exam.status === "draft" && <Button disabled={working || clockNow === null || publicationBlockers.length > 0} onClick={() => void lifecycle("publish")}>Publish examination</Button>}{["published", "active"].includes(exam.status) && <Button variant="outline" disabled={working} onClick={() => void lifecycle("complete")}>Complete early</Button>}{exam.status !== "archived" && <Button variant="outline" disabled={working} onClick={() => void lifecycle("archive")}>Archive</Button>}</div>{exam.status === "draft" && (clockNow === null ? <p role="status" className="text-xs text-muted-foreground">Checking the schedule…</p> : publicationBlockers.length ? <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs"><p className="font-medium">Publication is blocked:</p><ul className="mt-1 list-disc space-y-1 pl-5">{publicationBlockers.map((reason) => <li key={reason}>{reason}</li>)}</ul></div> : <p className="text-xs text-muted-foreground">Ready to publish. Students also need an active assignment, and the scheduled start time must arrive before they can begin.</p>)}</CardContent></Card>
 
     <Card><CardHeader><CardTitle className="text-base">Exam question set</CardTitle><CardDescription>Choose active questions from your reusable banks. Correct answers stay on the administrator side.</CardDescription></CardHeader><CardContent className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row"><select aria-label="Question bank" className="h-9 rounded-lg border bg-background px-3 text-sm" value={bankId} onChange={(event) => setBankId(event.target.value)}><option value="">Choose a question bank</option>{banks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name} · {bank.subject}</option>)}</select><Button variant="outline" asChild><Link href="/admin/question-bank">Manage banks</Link></Button></div>
@@ -205,9 +219,9 @@ function ExamSettingsForm({ exam, disabled, onSave, onDelete }: { exam: AdminExa
     duration_minutes: exam.duration_minutes,
     total_marks: exam.total_marks,
     passing_marks: exam.passing_marks,
-    starts_at: toLocalInput(exam.starts_at),
-    ends_at: toLocalInput(exam.ends_at),
-    answer_release_at: exam.answer_release_at ? toLocalInput(exam.answer_release_at) : "",
+    starts_at: toLocalDateTimeInput(exam.starts_at),
+    ends_at: toLocalDateTimeInput(exam.ends_at),
+    answer_release_at: exam.answer_release_at ? toLocalDateTimeInput(exam.answer_release_at) : "",
     max_attempts: exam.max_attempts,
     randomize_questions: exam.randomize_questions,
     randomize_options: exam.randomize_options,
@@ -227,10 +241,6 @@ function ExamSettingsForm({ exam, disabled, onSave, onDelete }: { exam: AdminExa
   </form></CardContent></Card>;
 }
 
-function toLocalInput(value: string) {
-  const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
 function remainingTime(value: string) {
   const seconds = Math.max(0, Math.floor((new Date(value).getTime() - Date.now()) / 1000));
   if (!seconds) return "0m";
