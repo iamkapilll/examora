@@ -429,9 +429,7 @@ def split_feature_set(
     indices = np.arange(len(features))
     splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=seed)
     try:
-        train_validation_indices, test_indices = next(
-            splitter.split(indices, groups=groups)
-        )
+        train_validation_indices, test_indices = next(splitter.split(indices, groups=groups))
     except ValueError as error:
         raise InsufficientDataError(f"Test split failed: {error}") from error
 
@@ -608,9 +606,7 @@ def _score_split(
     return {
         "sample_count": len(features),
         "accuracy": float(accuracy_score(features.labels, predictions)),
-        "f1_macro": float(
-            f1_score(features.labels, predictions, average="macro", zero_division=0)
-        ),
+        "f1_macro": float(f1_score(features.labels, predictions, average="macro", zero_division=0)),
     }
 
 

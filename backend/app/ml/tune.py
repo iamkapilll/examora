@@ -120,9 +120,7 @@ def _split_metrics(
     return {
         "sample_count": len(features),
         "accuracy": float(accuracy_score(features.labels, predictions)),
-        "f1_macro": float(
-            f1_score(features.labels, predictions, average="macro", zero_division=0)
-        ),
+        "f1_macro": float(f1_score(features.labels, predictions, average="macro", zero_division=0)),
     }
 
 

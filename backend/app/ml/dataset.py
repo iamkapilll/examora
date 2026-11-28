@@ -225,9 +225,7 @@ def validate_dataset(
         sample_id for sample_id, count in sample_id_counts.items() if count > 1
     )
     if report.duplicate_sample_ids:
-        report.errors.append(
-            f"Duplicate sample IDs: {', '.join(report.duplicate_sample_ids[:5])}"
-        )
+        report.errors.append(f"Duplicate sample IDs: {', '.join(report.duplicate_sample_ids[:5])}")
 
     hash_to_samples: dict[str, list[str]] = {}
     valid_sample_ids: set[str] = set()
@@ -249,18 +247,14 @@ def validate_dataset(
 
                 quality = assess_quality(image, **quality_settings)
                 if not quality.is_acceptable:
-                    report.warnings.append(
-                        f"{record.sample_id}: {' '.join(quality.reasons)}"
-                    )
+                    report.warnings.append(f"{record.sample_id}: {' '.join(quality.reasons)}")
         if check_duplicates:
             digest = _file_sha256(record.image_path)
             hash_to_samples.setdefault(digest, []).append(record.sample_id)
         valid_sample_ids.add(record.sample_id)
 
     if report.consent_violations:
-        report.errors.append(
-            f"{len(report.consent_violations)} sample(s) lack recorded consent."
-        )
+        report.errors.append(f"{len(report.consent_violations)} sample(s) lack recorded consent.")
     if report.missing_files:
         report.errors.append(f"{len(report.missing_files)} image file(s) are missing.")
     if report.unreadable_files:
@@ -450,9 +444,7 @@ def split_by_session(
         test=test_records,
         seed=seed,
         train_sessions=tuple(sorted({record.session_id for record in train_records})),
-        validation_sessions=tuple(
-            sorted({record.session_id for record in validation_records})
-        ),
+        validation_sessions=tuple(sorted({record.session_id for record in validation_records})),
         test_sessions=tuple(sorted({record.session_id for record in test_records})),
     )
 

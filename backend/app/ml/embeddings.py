@@ -40,12 +40,8 @@ from app.ml.types import (
     SampleRecord,
 )
 
-SFACE_SOURCE_URL = (
-    "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface"
-)
-YUNET_SOURCE_URL = (
-    "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
-)
+SFACE_SOURCE_URL = "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface"
+YUNET_SOURCE_URL = "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
 SFACE_LICENSE = "Apache-2.0"
 YUNET_LICENSE = "MIT"
 
@@ -85,9 +81,7 @@ class BaseEmbeddingExtractor(ABC):
     def extract_batch(
         self, images: list[np.ndarray], *, require_single_face: bool = True
     ) -> np.ndarray:
-        vectors = [
-            self.extract(image, require_single_face=require_single_face) for image in images
-        ]
+        vectors = [self.extract(image, require_single_face=require_single_face) for image in images]
         if not vectors:
             raise EmbeddingExtractionError("No images were supplied for embedding.")
         return np.vstack(vectors)
@@ -205,9 +199,7 @@ class SFaceEmbeddingExtractor(BaseEmbeddingExtractor):
         aligned = self._recognizer.alignCrop(bgr, row)
         feature = np.asarray(self._recognizer.feature(aligned), dtype=np.float32).reshape(-1)
         if feature.shape[0] != 128:
-            raise EmbeddingError(
-                f"SFace returned {feature.shape[0]} dimensions; expected 128."
-            )
+            raise EmbeddingError(f"SFace returned {feature.shape[0]} dimensions; expected 128.")
         return l2_normalize(feature)
 
 
@@ -418,8 +410,7 @@ def extract_embeddings(
                 {
                     "sample_id": record.sample_id,
                     "reason": (
-                        f"dimension mismatch: {vector.shape[0]} != "
-                        f"{extractor.info.dimension}"
+                        f"dimension mismatch: {vector.shape[0]} != {extractor.info.dimension}"
                     ),
                 }
             )

@@ -216,13 +216,10 @@ def verify_claimed_identity(
         )
     dimensions = {template.dimension for template in templates.values()}
     if dimensions != {probe_vector.shape[0]}:
-        raise ValueError(
-            "Probe dimension does not match the enrollment template dimension."
-        )
+        raise ValueError("Probe dimension does not match the enrollment template dimension.")
 
     scores = {
-        subject: _score(probe_vector, template, metric)
-        for subject, template in templates.items()
+        subject: _score(probe_vector, template, metric) for subject, template in templates.items()
     }
     best_subject = _best_subject(scores, metric)
     claimed_score = scores.get(claimed_subject)
@@ -347,12 +344,9 @@ def identify_probe(
         )
     dimensions = {template.dimension for template in templates.values()}
     if dimensions != {probe_vector.shape[0]}:
-        raise ValueError(
-            "Probe dimension does not match the enrollment template dimension."
-        )
+        raise ValueError("Probe dimension does not match the enrollment template dimension.")
     scores = {
-        subject: _score(probe_vector, template, metric)
-        for subject, template in templates.items()
+        subject: _score(probe_vector, template, metric) for subject, template in templates.items()
     }
     best_subject = _best_subject(scores, metric)
     assert best_subject is not None

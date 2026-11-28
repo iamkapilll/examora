@@ -109,8 +109,7 @@ def command_download_models(args: argparse.Namespace) -> int:
             results[name] = {"status": "error", "error": str(error)}
     _print(results)
     success = all(
-        item.get("status") in {"downloaded", "already_present"}
-        for item in results.values()
+        item.get("status") in {"downloaded", "already_present"} for item in results.values()
     )
     return 0 if success else 1
 
@@ -159,9 +158,7 @@ def _load_embeddings(
     dataset = Path(args.dataset) if args.dataset else _default_dataset()
     records, report = _load_records(dataset)
     if not report["is_usable"]:
-        raise DatasetError(
-            "Dataset validation failed: " + "; ".join(report["errors"][:5])
-        )
+        raise DatasetError("Dataset validation failed: " + "; ".join(report["errors"][:5]))
     if getattr(args, "embeddings", None):
         batch = load_embedding_batch(args.embeddings)
     else:

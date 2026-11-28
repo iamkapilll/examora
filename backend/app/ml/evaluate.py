@@ -236,9 +236,7 @@ def compute_eer(
         candidates = np.asarray([candidates[0] - 1e-6, candidates[0] + 1e-6])
     best: dict[str, Any] | None = None
     for threshold in candidates:
-        metrics = verification_metrics(
-            genuine, impostor, threshold=float(threshold), metric=metric
-        )
+        metrics = verification_metrics(genuine, impostor, threshold=float(threshold), metric=metric)
         gap = abs(float(metrics["far"]) - float(metrics["frr"]))
         if best is None or gap < float(best["gap"]):
             best = {
@@ -366,9 +364,7 @@ class EvaluationReport:
             payload["test_labels"] = list(self.test_labels)
             payload["test_predictions"] = list(self.test_predictions)
             payload["test_probabilities"] = (
-                json_safe(self.test_probabilities)
-                if self.test_probabilities is not None
-                else None
+                json_safe(self.test_probabilities) if self.test_probabilities is not None else None
             )
         return payload
 
@@ -396,10 +392,7 @@ def _plot_confusion_matrix(report: EvaluationReport, path: Path) -> None:
 
 
 def _plot_per_class(report: EvaluationReport, path: Path) -> None:
-    rows = [
-        {"subject": label, **metrics}
-        for label, metrics in report.test["per_class"].items()
-    ]
+    rows = [{"subject": label, **metrics} for label, metrics in report.test["per_class"].items()]
     frame = pd.DataFrame(rows)
     figure, axis = plt.subplots(figsize=(max(6, len(rows) * 0.7), 4))
     frame.set_index("subject")[["precision", "recall", "f1"]].plot(
@@ -533,10 +526,7 @@ def write_evaluation_report(
     outputs = {"report": str(report_path)}
 
     per_class_frame = pd.DataFrame(
-        [
-            {"subject": label, **metrics}
-            for label, metrics in report.test["per_class"].items()
-        ]
+        [{"subject": label, **metrics} for label, metrics in report.test["per_class"].items()]
     )
     per_class_path = destination / "per_class_metrics.csv"
     per_class_frame.to_csv(per_class_path, index=False)

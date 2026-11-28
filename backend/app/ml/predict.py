@@ -167,9 +167,7 @@ class Prediction:
             confidence = ranked[0][1] if ranked else None
         notes = ["Decision support only; do not use this output to accuse a student."]
         if embedding_backend == "synthetic":
-            notes.append(
-                "Synthetic descriptor: this prediction has no biometric meaning."
-            )
+            notes.append("Synthetic descriptor: this prediction has no biometric meaning.")
         return cls(
             predicted_subject=predicted_subject,
             confidence=confidence,

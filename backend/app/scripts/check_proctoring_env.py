@@ -27,8 +27,7 @@ def main() -> int:
     ml_settings = get_ml_settings()
     if not ml_settings.real_embedding_available:
         print(
-            "SFace and YuNet model artifacts are missing. "
-            "Run the Phase 2 model download command."
+            "SFace and YuNet model artifacts are missing. Run the Phase 2 model download command."
         )
         return 1
     landmarker_settings = get_proctoring_settings()

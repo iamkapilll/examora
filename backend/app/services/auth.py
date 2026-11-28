@@ -43,5 +43,3 @@ def authenticate_user(database: Session, request: LoginRequest) -> User:
     if user is None or not user.is_active:
         raise InvalidCredentialsError
     return user
-
-

@@ -122,10 +122,15 @@ def _result_payload(
         dataset_version = result.dataset_version
     if not embedding:
         embedding = {"backend": "unknown", "name": "unknown", "dimension": model.feature_dimension}
-    return model, metrics, training_metadata, {
-        "embedding": embedding,
-        "dataset_version": dataset_version,
-    }
+    return (
+        model,
+        metrics,
+        training_metadata,
+        {
+            "embedding": embedding,
+            "dataset_version": dataset_version,
+        },
+    )
 
 
 def save_and_register(
