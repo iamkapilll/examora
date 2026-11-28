@@ -90,6 +90,7 @@ class ProctoringSettings(BaseSettings):
     event_cooldown_seconds: float = Field(default=8.0, ge=0.0)
     event_duplicate_window_seconds: float = Field(default=3.0, ge=0.0)
     escalation_count: int = Field(default=3, ge=1)
+    quality_sustain_seconds: float = Field(default=2.0, ge=0.0)
 
     # Sessions and retention.
     session_max_duration_minutes: int = Field(default=240, ge=1)

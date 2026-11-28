@@ -48,7 +48,7 @@ EVENT_SPECS: dict[str, EventSpec] = {
         EventSeverity.INFO,
         "Poor frame quality",
         "The sampled frame was blurry, dark, bright, or the face was too small.",
-        cooldown_seconds=12.0,
+        cooldown_seconds=30.0,
     ),
     "face_detector_unavailable": EventSpec(
         "face_detector_unavailable",

@@ -320,16 +320,25 @@ def start_attempt(
             raise ExaminationError(
                 403, "Current biometric consent is required for this examination."
             )
-        active_session = database.scalar(
-            select(ProctoringSession).where(
-                ProctoringSession.user_id == student.id,
-                ProctoringSession.status == SessionStatus.ACTIVE,
+        active_sessions = list(
+            database.scalars(
+                select(ProctoringSession)
+                .where(
+                    ProctoringSession.user_id == student.id,
+                    ProctoringSession.status == SessionStatus.ACTIVE,
+                )
+                .with_for_update()
             )
         )
-        if active_session:
+        if any(session.exam_attempt_id is not None for session in active_sessions):
             raise ExaminationError(
-                409, "End the other active proctoring session before starting this examination."
+                409, "Finish the other examination attempt before starting this examination."
             )
+        # A standalone proctoring window is already the student's active,
+        # consented session. Reassociate it with the attempt so the database's
+        # one-active-session invariant is preserved and its observations reach
+        # the examination monitor instead of blocking exam start.
+        active_session = active_sessions[0] if active_sessions else None
     if exam.require_microphone and not exam.require_proctoring:
         raise ExaminationError(
             409, "The examination microphone requirement is not configured correctly."
@@ -363,27 +372,38 @@ def start_attempt(
     try:
         database.flush()
         if exam.require_proctoring:
-            enrollment = database.scalar(
-                select(FaceEnrollment).where(FaceEnrollment.user_id == student.id)
-            )
-            session = ProctoringSession(
-                user_id=student.id,
-                enrollment_id=enrollment.id
-                if enrollment and enrollment.status == "active"
-                else None,
-                exam_attempt_id=attempt.id,
-                status=SessionStatus.ACTIVE,
-                label=f"Exam: {exam.title[:95]}",
-                started_at=now,
-                last_activity_at=now,
-                details={
-                    "raw_media_recorded": False,
-                    "browser_monitoring": "best_effort",
-                    "operational_verification": False,
+            if active_session is not None:
+                active_session.exam_attempt_id = attempt.id
+                active_session.label = f"Exam: {exam.title[:95]}"
+                active_session.last_activity_at = now
+                active_session.details = {
+                    **(active_session.details or {}),
+                    "associated_with_examination": True,
                     "examination_attempt_id": str(attempt.id),
-                },
-            )
-            database.add(session)
+                    "standalone_session_reused": True,
+                }
+            else:
+                enrollment = database.scalar(
+                    select(FaceEnrollment).where(FaceEnrollment.user_id == student.id)
+                )
+                session = ProctoringSession(
+                    user_id=student.id,
+                    enrollment_id=enrollment.id
+                    if enrollment and enrollment.status == "active"
+                    else None,
+                    exam_attempt_id=attempt.id,
+                    status=SessionStatus.ACTIVE,
+                    label=f"Exam: {exam.title[:95]}",
+                    started_at=now,
+                    last_activity_at=now,
+                    details={
+                        "raw_media_recorded": False,
+                        "browser_monitoring": "best_effort",
+                        "operational_verification": False,
+                        "examination_attempt_id": str(attempt.id),
+                    },
+                )
+                database.add(session)
         database.commit()
     except IntegrityError as error:
         database.rollback()

@@ -14,7 +14,11 @@ type AnswerValue = string | string[] | null;
 type SaveState = "saved" | "saving" | "unsaved" | "error";
 
 const formatter = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const safeError = (reason: unknown) => reason instanceof Error ? reason.message : "The request could not be completed.";
+const safeError = (reason: unknown) => reason instanceof DOMException && reason.name === "NotAllowedError"
+  ? "Camera or microphone permission was denied. Allow the required device in browser settings to resume monitoring."
+  : reason instanceof DOMException && reason.name === "NotFoundError"
+    ? "A required camera or microphone is not available on this device."
+    : reason instanceof Error ? reason.message : "The request could not be completed.";
 
 export function ExaminationAttemptWorkspace({ attemptId }: { attemptId: string }) {
   const [attempt, setAttempt] = useState<ExaminationAttempt | null>(null);
@@ -249,6 +253,10 @@ export function ExaminationAttemptWorkspace({ attemptId }: { attemptId: string }
       .then(async (stream) => {
         if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
         streamRef.current = stream;
+        if (!stream.getVideoTracks().length) throw new Error("The required camera track was not provided by the browser.");
+        if (attempt.require_microphone && !stream.getAudioTracks().length) {
+          throw new Error("The required microphone track was not provided by the browser.");
+        }
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play().catch(() => undefined); }
         setProctoringState("Camera monitoring active");
         for (const track of stream.getTracks()) track.addEventListener("ended", () => {
@@ -259,6 +267,8 @@ export function ExaminationAttemptWorkspace({ attemptId }: { attemptId: string }
           try {
             const context = new AudioContext();
             audioContextRef.current = context;
+            await context.resume();
+            if (context.state !== "running") throw new Error("The browser could not activate microphone level analysis.");
             const source = context.createMediaStreamSource(stream);
             const analyser = context.createAnalyser();
             analyser.fftSize = 1024;
@@ -277,7 +287,12 @@ export function ExaminationAttemptWorkspace({ attemptId }: { attemptId: string }
               rmsTotal = 0; peak = 0; count = 0;
               void proctoringApi.audioEvent(sessionId, metrics).then((result) => { if (result.event) appendEvent(result.event); }).catch(() => undefined);
             }, 4000);
-          } catch { setProctoringState("Camera active · microphone analysis unavailable"); }
+          } catch {
+            if (audioContextRef.current) void audioContextRef.current.close().catch(() => undefined);
+            audioContextRef.current = null;
+            setProctoringState("Camera active · microphone analysis unavailable");
+            if (attempt.require_microphone) void proctoringApi.microphoneEvent(sessionId, "microphone_unavailable").catch(() => undefined);
+          }
         }
         const video = videoRef.current;
         const canvas = document.createElement("canvas");
@@ -285,20 +300,25 @@ export function ExaminationAttemptWorkspace({ attemptId }: { attemptId: string }
         if (video && context) {
           proctorTimerRef.current = window.setInterval(() => {
             if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return;
-            const scale = Math.min(1, 640 / video.videoWidth);
-            canvas.width = Math.round(video.videoWidth * scale);
-            canvas.height = Math.round(video.videoHeight * scale);
+            const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+            canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+            canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
             context.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const frame = canvas.toDataURL("image/jpeg", 0.68).split(",")[1];
+            const frame = canvas.toDataURL("image/jpeg", 0.82).split(",")[1];
             if (frame) void proctoringApi.analyzeFrame(sessionId, frame).then((result) => result.events.forEach(appendEvent)).catch(() => undefined);
           }, 1800);
         }
         void proctoringApi.events(sessionId).then((result) => result.events.forEach(appendEvent)).catch(() => undefined);
       })
       .catch((reason: unknown) => {
+        streamRef.current?.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        if (audioContextRef.current) void audioContextRef.current.close().catch(() => undefined);
+        audioContextRef.current = null;
         if (!cancelled) {
           setProctoringState("Camera or microphone unavailable");
           void proctoringApi.browserEvent(sessionId, "camera_unavailable").catch(() => undefined);
+          if (attempt.require_microphone) void proctoringApi.microphoneEvent(sessionId, "microphone_unavailable").catch(() => undefined);
           setError(safeError(reason));
         }
       });

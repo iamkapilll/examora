@@ -86,4 +86,35 @@ describe("Phase 3 proctoring interfaces", () => {
     expect(apiRequest).toHaveBeenCalledWith("/api/v1/admin/proctoring/sessions");
     expect(apiRequest).toHaveBeenCalledWith("/api/v1/admin/proctoring/events?status=pending");
   });
+
+  it("allows microphone setup when a standalone session is active but capture needs resuming", async () => {
+    proctoringApi.consent.mockResolvedValue({
+      granted: true,
+      policy_version: "2026-11",
+      granted_at: "2026-11-27T00:00:00Z",
+      withdrawn_at: null,
+    });
+    proctoringApi.sessions.mockResolvedValue({
+      sessions: [{
+        id: "session-1",
+        user_id: "student-1",
+        label: "Proctoring session",
+        status: "active",
+        started_at: "2026-11-27T00:00:00Z",
+        ended_at: null,
+        last_activity_at: "2026-11-27T00:00:00Z",
+        frame_count: 0,
+        event_count: 0,
+        termination_reason: null,
+        details: {},
+      }],
+      total: 1,
+    });
+    proctoringApi.events.mockResolvedValue({ events: [], total: 0 });
+
+    render(<ProctoringWorkspace />);
+
+    expect(await screen.findByRole("button", { name: "Resume capture" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enable microphone" })).toBeEnabled();
+  });
 });

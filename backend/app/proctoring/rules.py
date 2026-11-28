@@ -57,6 +57,8 @@ def rule_min_duration(spec: EventSpec, settings: ProctoringSettings) -> float:
         return max(spec.min_duration_seconds, settings.gaze_sustain_seconds)
     if spec.key == "audio_sustained_sound":
         return max(spec.min_duration_seconds, settings.audio_sustain_seconds)
+    if spec.key == "poor_frame_quality":
+        return max(spec.min_duration_seconds, settings.quality_sustain_seconds)
     return spec.min_duration_seconds
 
 

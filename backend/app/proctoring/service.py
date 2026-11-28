@@ -55,7 +55,9 @@ def analyze_frame(
     frame = decode_frame(frame_data, settings=resolved)
     record_frame_received(session, settings=resolved)
     now = datetime.now(UTC)
-    detection = detect_faces(frame.image, settings=resolved)
+    # Monitoring pose and gaze are useful even when a frame would not meet the
+    # stricter face-crop quality bar required to enroll an identity template.
+    detection = detect_faces(frame.image, settings=resolved, require_quality=False)
     events = []
 
     event = None
@@ -87,17 +89,29 @@ def analyze_frame(
             or event
         )
     if detection.status == "poor_quality":
+        duration = _duration(session, "poor_frame_quality", True, now)
+        quality = detection.quality
+        face = detection.faces[0] if detection.faces else None
         event = (
             create_observation(
                 database,
                 session,
                 "poor_frame_quality",
                 occurred_at=now,
-                details={"quality_reasons": list(detection.reasons)},
+                duration_seconds=duration,
+                details={
+                    "quality_reason": detection.reasons[0] if detection.reasons else "poor_quality",
+                    "blur_score": quality.blur_score if quality else None,
+                    "brightness": quality.brightness if quality else None,
+                    "face_width": face.width if face else None,
+                    "face_height": face.height if face else None,
+                },
                 settings=resolved,
             )
             or event
         )
+    else:
+        _duration(session, "poor_frame_quality", False, now)
     if not detection.available:
         event = (
             create_observation(
@@ -186,7 +200,12 @@ def analyze_frame(
     # One frame can trigger distinct simultaneous observations; avoid duplicates.
     unique = {item.id: item for item in events}
     return {
-        "frame": {"width": frame.width, "height": frame.height, "size_bytes": frame.size_bytes},
+        "frame": {
+            "width": frame.width,
+            "height": frame.height,
+            "size_bytes": frame.size_bytes,
+            "content_type": frame.content_type,
+        },
         "detection": detection.to_dict(),
         "landmarks": landmarks.to_dict()
         if landmarks

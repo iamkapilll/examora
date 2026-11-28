@@ -143,6 +143,14 @@ function ProctoringWorkspaceContent() {
     setAudioLevel(0);
   }, []);
 
+  const stopMonitoring = useCallback(() => {
+    if (frameTimerRef.current !== null) window.clearInterval(frameTimerRef.current);
+    frameTimerRef.current = null;
+    setMonitoring(false);
+    stopMicrophone();
+    stopCamera();
+  }, [stopCamera, stopMicrophone]);
+
   const captureFrame = useCallback((): string | null => {
     const video = videoRef.current;
     const canvas = captureCanvasRef.current;
@@ -212,13 +220,16 @@ function ProctoringWorkspaceContent() {
       result.events.forEach(appendEvent);
     } catch (frameError) {
       setNotice(errorMessage(frameError));
-      if (frameError instanceof Error && frameError.message.includes("session is")) {
-        setMonitoring(false);
+      if (frameError instanceof Error && frameError.message.toLowerCase().includes("session is")) {
+        stopMonitoring();
+        setActiveSession(null);
+        activeSessionRef.current = null;
+        void refreshSessions().catch(() => undefined);
       }
     } finally {
       frameInFlightRef.current = false;
     }
-  }, [appendEvent, captureFrame]);
+  }, [appendEvent, captureFrame, refreshSessions, stopMonitoring]);
 
   const beginFrameMonitoring = useCallback((sessionId: string) => {
     if (frameTimerRef.current !== null) window.clearInterval(frameTimerRef.current);
@@ -229,14 +240,35 @@ function ProctoringWorkspaceContent() {
 
   const enableMicrophone = useCallback(async () => {
     setNotice(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setNotice("Microphone access is not available in this browser.");
+    const session = activeSessionRef.current;
+    if (!session || session.status !== "active") {
+      setNotice("Start or resume an active proctoring session before enabling the microphone.");
       return;
     }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setNotice("Microphone access is unavailable. Use a supported browser on localhost or a secure HTTPS page.");
+      return;
+    }
+    let stream: MediaStream | null = null;
+    let context: AudioContext | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const AudioContextConstructor = window.AudioContext;
+      if (!AudioContextConstructor) throw new Error("This browser does not support microphone level analysis.");
+      // Create and resume the context directly from the button gesture. Some
+      // browsers suspend contexts created after an awaited permission request.
+      context = new AudioContextConstructor();
+      await context.resume();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (!stream.getAudioTracks().length) throw new Error("No microphone track was provided.");
+      if (activeSessionRef.current?.id !== session.id) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+        await context.close();
+        context = null;
+        setNotice("The proctoring session ended before microphone access completed.");
+        return;
+      }
       microphoneStreamRef.current = stream;
-      const context = new AudioContext();
       audioContextRef.current = context;
       const source = context.createMediaStreamSource(stream);
       const analyser = context.createAnalyser();
@@ -258,7 +290,6 @@ function ProctoringWorkspaceContent() {
         audioSamplesRef.current.peak = Math.max(audioSamplesRef.current.peak, peak);
         audioSamplesRef.current.count += 1;
       }, 250);
-      const session = activeSessionRef.current;
       audioTimerRef.current = window.setInterval(() => {
         const stats = audioSamplesRef.current;
         audioSamplesRef.current = { rmsTotal: 0, peak: 0, count: 0 };
@@ -279,21 +310,22 @@ function ProctoringWorkspaceContent() {
       // Keep the analyser's sampling interval alive alongside the report interval.
       stream.getAudioTracks()[0]?.addEventListener("ended", stopMicrophone, { once: true });
     } catch (microphoneFailure) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (microphoneStreamRef.current === stream) microphoneStreamRef.current = null;
+      if (audioContextRef.current === context) audioContextRef.current = null;
+      if (context && context.state !== "closed") void context.close().catch(() => undefined);
       const currentSession = activeSessionRef.current;
       if (currentSession) void proctoringApi.microphoneEvent(currentSession.id, "microphone_unavailable").catch(() => undefined);
-      setNotice(microphoneFailure instanceof DOMException && microphoneFailure.name === "NotAllowedError"
-        ? "Microphone permission was denied. Camera monitoring can continue without audio levels."
-        : "Microphone access could not be started. Camera monitoring can continue.");
+      const failureName = microphoneFailure instanceof DOMException ? microphoneFailure.name : "";
+      setNotice(failureName === "NotAllowedError"
+        ? "Microphone permission was denied. Allow microphone access in browser settings and try again. Camera monitoring can continue."
+        : failureName === "NotFoundError"
+          ? "No microphone is available. Camera monitoring can continue without audio levels."
+          : microphoneFailure instanceof Error
+            ? `${microphoneFailure.message} Camera monitoring can continue without audio levels.`
+            : "Microphone access could not be started. Camera monitoring can continue without audio levels.");
     }
   }, [appendEvent, stopMicrophone]);
-
-  const stopMonitoring = useCallback(() => {
-    if (frameTimerRef.current !== null) window.clearInterval(frameTimerRef.current);
-    frameTimerRef.current = null;
-    setMonitoring(false);
-    stopMicrophone();
-    stopCamera();
-  }, [stopCamera, stopMicrophone]);
 
   useEffect(() => {
     const canvas = overlayRef.current;
@@ -571,7 +603,7 @@ function ProctoringWorkspaceContent() {
                           <div className="h-2 flex-1 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-foreground transition-[width]" style={{ width: `${Math.min(100, audioLevel * 500)}%` }} /></div>
                           <span className="w-12 text-right font-mono text-xs text-muted-foreground">{microphoneOn ? `${(audioLevel * 100).toFixed(0)}%` : "Off"}</span>
                         </div>
-                        <Button variant="outline" disabled={!monitoring || microphoneOn} onClick={() => void enableMicrophone()}><Mic /> Enable microphone</Button>
+                          <Button variant="outline" disabled={!activeSession || microphoneOn} onClick={() => void enableMicrophone()}><Mic /> Enable microphone</Button>
                       </CardContent>
                     </Card>
                   </div>
@@ -579,9 +611,22 @@ function ProctoringWorkspaceContent() {
 
                 <section className="grid gap-4 md:grid-cols-3">
                   <DiagnosticCard icon={<Eye size={17} />} label="Face detection" value={analysis?.detection.status ?? "Waiting for a frame"} detail={analysis ? `${analysis.detection.face_count} face${analysis.detection.face_count === 1 ? "" : "s"} · ${analysis.detection.available ? "YuNet ready" : "detector unavailable"}` : "No analysis result yet"} />
-                  <DiagnosticCard icon={<Activity size={17} />} label="Head pose" value={analysis?.head_pose.status ?? "Not measured"} detail={analysis?.head_pose.available ? `Yaw ${analysis.head_pose.yaw?.toFixed(1)}° · pitch ${analysis.head_pose.pitch?.toFixed(1)}° · roll ${analysis.head_pose.roll?.toFixed(1)}°` : "Approximate angles need one clear face"} />
+                  <DiagnosticCard icon={<Activity size={17} />} label="Head pose" value={analysis?.head_pose.status ?? "Not measured"} detail={analysis?.head_pose.available ? `Yaw ${analysis.head_pose.yaw?.toFixed(1)}° · pitch ${analysis.head_pose.pitch?.toFixed(1)}° · roll ${analysis.head_pose.roll?.toFixed(1)}°` : analysis?.head_pose.reasons?.[0] ?? "Approximate angles need one detected face"} />
                   <DiagnosticCard icon={<Eye size={17} />} label="Gaze estimate" value={analysis?.gaze.direction ?? "Not measured"} detail={analysis?.landmarks.iris_available ? "Approximate iris position · reviewable only" : "Iris landmarks unavailable"} />
                 </section>
+
+                {analysis && <Card>
+                  <CardHeader><CardTitle className="text-base">Frame processing diagnostics</CardTitle><CardDescription>Dimensions and derived quality scores only. Image pixels are not logged or shown here.</CardDescription></CardHeader>
+                  <CardContent className="grid gap-3 text-xs leading-5 text-muted-foreground sm:grid-cols-2">
+                    <p><span className="font-medium text-foreground">Received frame:</span> {analysis.frame.width} × {analysis.frame.height}px · {analysis.frame.content_type ?? "image"} · {(analysis.frame.size_bytes / 1024).toFixed(1)} KB</p>
+                    <p><span className="font-medium text-foreground">Detected face:</span> {analysis.detection.details?.face_dimensions ? `${analysis.detection.details.face_dimensions.width} × ${analysis.detection.details.face_dimensions.height}px` : "No face crop"}{analysis.detection.details?.face_ratio != null ? ` · ${(analysis.detection.details.face_ratio * 100).toFixed(2)}% of frame` : ""}</p>
+                    <p><span className="font-medium text-foreground">Face-crop quality:</span> blur {analysis.detection.quality?.blur_score.toFixed(1) ?? "—"} (minimum {analysis.detection.details?.quality_thresholds?.min_blur_score ?? "—"}) · brightness {analysis.detection.quality?.brightness.toFixed(1) ?? "—"} (allowed {analysis.detection.details?.quality_thresholds?.min_brightness ?? "—"}–{analysis.detection.details?.quality_thresholds?.max_brightness ?? "—"}) · contrast {analysis.detection.quality?.contrast.toFixed(1) ?? "—"} (minimum {analysis.detection.details?.quality_thresholds?.min_contrast ?? "—"}) · enrollment check {analysis.detection.quality?.is_acceptable ? "passes" : analysis.detection.quality ? analysis.detection.quality.reasons.join(" ") : "unavailable"}</p>
+                    <p><span className="font-medium text-foreground">Full-frame quality:</span> blur {analysis.detection.frame_quality?.blur_score.toFixed(1) ?? "—"} · brightness {analysis.detection.frame_quality?.brightness.toFixed(1) ?? "—"} · contrast {analysis.detection.frame_quality?.contrast.toFixed(1) ?? "—"} · diagnostic only for monitoring</p>
+                    <p><span className="font-medium text-foreground">MediaPipe:</span> {analysis.landmarks.status} · {analysis.landmarks.landmark_count ?? 0} landmarks · iris {analysis.landmarks.iris_available ? "available" : "unavailable"}{analysis.landmarks.reasons?.[0] ? ` · ${analysis.landmarks.reasons[0]}` : ""}</p>
+                    <p><span className="font-medium text-foreground">Processing:</span> pose {analysis.head_pose.status}{analysis.head_pose.reasons?.[0] ? ` (${analysis.head_pose.reasons[0]})` : ""} · gaze {analysis.gaze.direction}{analysis.gaze.reasons?.[0] ? ` (${analysis.gaze.reasons[0]})` : ""}</p>
+                    <p className="sm:col-span-2"><span className="font-medium text-foreground">Quality rejection:</span> {analysis.detection.reasons.length ? analysis.detection.reasons.join(" ") : "No monitoring quality rejection."} {analysis.detection.details?.quality_gate_applied === false && "Enrollment quality gates are not applied to monitoring."}</p>
+                  </CardContent>
+                </Card>}
 
                 <section className="grid gap-4 xl:grid-cols-[0.8fr_1.2fr]">
                   <Card>

@@ -51,26 +51,51 @@ export type ProctoringEvent = {
 export type FaceBox = { x: number; y: number; width: number; height: number; score: number };
 
 export type FrameAnalysis = {
-  frame: { width: number; height: number; size_bytes: number };
+  frame: { width: number; height: number; size_bytes: number; content_type?: string };
   detection: {
     status: string;
     available: boolean;
     face_count: number;
     faces: FaceBox[];
-    quality: { blur_score: number; brightness: number; contrast: number } | null;
+    quality: QualityDiagnostics | null;
+    frame_quality?: QualityDiagnostics | null;
+    details?: {
+      face_dimensions?: { width: number; height: number } | null;
+      face_ratio?: number | null;
+      quality_gate_applied?: boolean;
+      minimum_face_ratio?: number;
+      quality_thresholds?: {
+        min_blur_score: number;
+        min_brightness: number;
+        max_brightness: number;
+        min_contrast: number;
+      };
+      rejection_reason?: string | null;
+    };
     reasons: string[];
   };
-  landmarks: { available: boolean; status: string; landmark_count?: number; iris_available?: boolean };
+  landmarks: { available: boolean; status: string; landmark_count?: number; iris_available?: boolean; reasons?: string[] };
   head_pose: {
     available: boolean;
     status: string;
     yaw?: number | null;
     pitch?: number | null;
     roll?: number | null;
+    reasons?: string[];
   };
-  gaze: { available: boolean; direction: string; confidence?: number };
+  gaze: { available: boolean; direction: string; confidence?: number; reasons?: string[] };
   identity: { status: string; available: boolean; operational: boolean; reason?: string };
   events: ProctoringEvent[];
+};
+
+type QualityDiagnostics = {
+  width: number;
+  height: number;
+  blur_score: number;
+  brightness: number;
+  contrast: number;
+  is_acceptable: boolean;
+  reasons: string[];
 };
 
 export type SessionList = { sessions: ProctoringSession[]; total: number };

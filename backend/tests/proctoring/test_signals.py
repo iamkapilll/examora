@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.ml.embeddings import SyntheticEmbeddingExtractor
+from app.ml.types import FaceBox, QualityReport
 from app.models.proctoring import (
     BiometricConsent,
     EnrollmentStatus,
@@ -25,7 +26,7 @@ from app.proctoring.audio import AudioAnalysisError, analyze_audio_level
 from app.proctoring.browser import BrowserEventError, normalize_browser_event
 from app.proctoring.config import ProctoringSettings, get_proctoring_settings
 from app.proctoring.crypto import BiometricCipher, BiometricCipherError
-from app.proctoring.detection import detect_faces
+from app.proctoring.detection import FaceDetectionResult, detect_faces
 from app.proctoring.enrollment import (
     EnrollmentUnavailableError,
     has_active_consent,
@@ -35,7 +36,7 @@ from app.proctoring.events import create_observation, review_event
 from app.proctoring.frame import FrameValidationError, decode_frame
 from app.proctoring.gaze import estimate_gaze
 from app.proctoring.head_pose import estimate_head_pose
-from app.proctoring.landmarks import FaceLandmarkerService
+from app.proctoring.landmarks import FaceLandmarkerService, LandmarkResult
 from app.proctoring.rules import evaluate_event
 from app.proctoring.service import analyze_frame
 from app.proctoring.sessions import (
@@ -206,6 +207,15 @@ def test_rule_engine_applies_duration_cooldown_and_review_policy():
         previous_occurred_at=now,
     )
     assert not repeated.emitted
+    short_quality_issue = evaluate_event(
+        "poor_frame_quality", occurred_at=now, duration_seconds=1.9
+    )
+    sustained_quality_issue = evaluate_event(
+        "poor_frame_quality", occurred_at=now, duration_seconds=2.1
+    )
+    assert not short_quality_issue.emitted
+    assert sustained_quality_issue.emitted
+    assert sustained_quality_issue.duration_seconds == 2.1
 
 
 def test_landmarker_missing_model_returns_explicit_unavailable_state(tmp_path):
@@ -227,6 +237,40 @@ def test_yunet_missing_model_is_not_silently_replaced():
     assert result.faces == ()
 
 
+def test_monitoring_uses_face_crop_and_reports_threshold_diagnostics(tmp_path, monkeypatch):
+    model = tmp_path / "yunet.onnx"
+    model.write_bytes(b"test model placeholder")
+    monkeypatch.setattr(
+        "app.proctoring.detection.detect_faces_yunet",
+        lambda image, path, **kwargs: [FaceBox(70, 70, 100, 100)],
+    )
+    image = np.full((240, 240, 3), 180, dtype=np.uint8)
+    image[70:170, 70:170] = 20
+    settings = ProctoringSettings(yunet_model_path=model)
+
+    monitoring = detect_faces(image, settings=settings, require_quality=False)
+    enrollment = detect_faces(image, settings=settings, require_quality=True)
+
+    assert monitoring.status == "single_face"
+    assert monitoring.quality is not None and monitoring.quality.width == 100
+    assert monitoring.quality.brightness == 20
+    assert monitoring.frame_quality is not None and monitoring.frame_quality.width == 240
+    assert monitoring.details["quality_gate_applied"] is False
+    assert monitoring.details["quality_thresholds"]["min_blur_score"] == settings.min_blur_score
+    assert monitoring.details["face_dimensions"] == {"width": 100, "height": 100}
+    assert enrollment.status == "poor_quality"
+    assert "too dark" in " ".join(enrollment.reasons)
+    assert enrollment.details["rejection_reason"] == "; ".join(enrollment.reasons)
+
+    monkeypatch.setattr(
+        "app.proctoring.detection.detect_faces_yunet",
+        lambda image, path, **kwargs: [FaceBox(70, 70, 20, 20)],
+    )
+    too_small = detect_faces(image, settings=settings, require_quality=False)
+    assert too_small.status == "poor_quality"
+    assert "0.7% of the frame; minimum 3.0%" in too_small.details["rejection_reason"]
+
+
 def test_frame_analysis_records_only_neutral_model_unavailable_observation(database_session):
     user = add_student(database_session)
     session = add_active_session(database_session, user)
@@ -245,6 +289,60 @@ def test_frame_analysis_records_only_neutral_model_unavailable_observation(datab
     assert (
         database_session.scalar(select(ProctoringEvent)).event_type == "face_detector_unavailable"
     )
+
+
+def test_monitoring_runs_pose_pipeline_when_enrollment_quality_would_fail(
+    database_session, monkeypatch
+):
+    user = add_student(database_session)
+    session = add_active_session(database_session, user)
+    quality = QualityReport(
+        width=100,
+        height=100,
+        blur_score=5,
+        brightness=20,
+        contrast=3,
+        is_acceptable=False,
+        reasons=("Image appears blurry.", "Image is too dark."),
+    )
+    called_with_quality_mode = []
+
+    def detect(image, *, settings, require_quality):
+        called_with_quality_mode.append(require_quality)
+        return FaceDetectionResult(
+            status="single_face",
+            available=True,
+            faces=(FaceBox(30, 30, 100, 100),),
+            quality=quality,
+            face_ratio=0.1,
+        )
+
+    class MissingLandmarker:
+        def detect(self, image):
+            return LandmarkResult(
+                available=False,
+                status="unavailable",
+                image_width=image.shape[1],
+                image_height=image.shape[0],
+                reasons=("The MediaPipe model is not installed.",),
+            )
+
+    monkeypatch.setattr("app.proctoring.service.detect_faces", detect)
+    monkeypatch.setattr(
+        "app.proctoring.service.get_landmarker_service", lambda settings: MissingLandmarker()
+    )
+    result = analyze_frame(
+        database_session,
+        session,
+        user,
+        png_data(np.full((240, 240, 3), 120, dtype=np.uint8)),
+    )
+
+    assert called_with_quality_mode == [False]
+    assert result["detection"]["status"] == "single_face"
+    assert result["head_pose"]["status"] == "unavailable"
+    assert result["gaze"]["direction"] == "unavailable"
+    assert "poor_frame_quality" not in {event["event_type"] for event in result["events"]}
 
 
 def test_session_frame_interval_is_enforced(database_session):
@@ -314,6 +412,51 @@ def test_event_review_records_reviewer_and_note(database_session):
     assert reviewed.reviewed_by == admin.id
     assert reviewed.review_notes.startswith("Checked")
     assert reviewed.reviewed_at is not None
+
+
+def test_poor_quality_observations_require_sustain_and_respect_cooldown(database_session):
+    user = add_student(database_session)
+    session = add_active_session(database_session, user)
+    settings = ProctoringSettings(quality_sustain_seconds=2)
+    started = datetime.now(UTC)
+
+    transient = create_observation(
+        database_session,
+        session,
+        "poor_frame_quality",
+        occurred_at=started,
+        duration_seconds=1.2,
+        settings=settings,
+    )
+    first = create_observation(
+        database_session,
+        session,
+        "poor_frame_quality",
+        occurred_at=started + timedelta(seconds=3),
+        duration_seconds=3,
+        settings=settings,
+    )
+    repeated_during_cooldown = create_observation(
+        database_session,
+        session,
+        "poor_frame_quality",
+        occurred_at=started + timedelta(seconds=10),
+        duration_seconds=10,
+        settings=settings,
+    )
+    repeated_after_cooldown = create_observation(
+        database_session,
+        session,
+        "poor_frame_quality",
+        occurred_at=started + timedelta(seconds=34),
+        duration_seconds=34,
+        settings=settings,
+    )
+
+    assert transient is None
+    assert first is not None
+    assert repeated_during_cooldown is None
+    assert repeated_after_cooldown is not None
 
 
 def test_retention_cleanup_removes_old_templates_events_and_closed_sessions(database_session):
