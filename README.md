@@ -310,7 +310,7 @@ examora-ai/
 
 Clone the repository and enter its directory before setting up the project.
 
-```powershell
+~~~powershell
 git clone https://github.com/iamkapilll/examora-ai.git
 Set-Location examora-ai
 
@@ -319,13 +319,18 @@ py -3.12 -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-ml.txt
 backend\.venv\Scripts\python.exe -m pip install --no-deps -r backend\requirements-proctoring.txt
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
-```
+~~~
 
+### Configure environment variables
 
+~~~powershell
 if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 ~~~
 
-If backend\.env already exists, do not overwrite it. Configure the database URL, a high-entropy JWT signing secret, and local-development cookie settings in that ignored file. Keep production credentials out of source control. For PostgreSQL, use a dedicated development database rather than a production or shared student database.
+If `backend\.env` already exists, do not overwrite it. Configure the database URL, a high-entropy JWT signing secret, and local-development cookie settings in that ignored file. Keep production credentials out of source control.
+
+For PostgreSQL, use a dedicated development database rather than a production or shared student database.
+
 
 ### Configure and migrate PostgreSQL
 
