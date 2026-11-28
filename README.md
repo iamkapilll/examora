@@ -307,10 +307,10 @@ examora-ai/
 
 ### Clone and install
 
-Replace the placeholder with the repository clone URL after it is published.
+Clone the repository and enter its directory before setting up the project.
 
 ~~~powershell
-git clone <repository-url>
+git clone https://github.com/iamkapilll/examora-ai.git
 Set-Location examora-ai
 
 py -3.12 -m venv backend\.venv
