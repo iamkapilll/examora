@@ -1,7 +1,18 @@
 # Environment files and credentials
 .env
 .env.*
+*.env
+*.env.*
 !.env.example
+
+# Private future development plans
+/future-development/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Python
 __pycache__/
@@ -19,6 +30,7 @@ venv/
 node_modules/
 .next/
 out/
+dist/
 coverage/
 npm-debug.log*
 
@@ -30,7 +42,17 @@ biometric-data/
 model-artifacts/
 ml-data/
 mlruns/
+*.joblib
+*.pkl
+*.onnx
+*.task
 .ipynb_checkpoints/
+
+# Private datasets and recordings
+private-data/
+recordings/
+webcam-recordings/
+audio-recordings/
 
 # Editors and operating systems
 .DS_Store
@@ -42,3 +64,7 @@ Thumbs.db
 /backend/eval-out.json
 /backend/train-out.json
 /backend/tune-out.json
+
+# Logs and temporary files
+*.log
+*.tmp
